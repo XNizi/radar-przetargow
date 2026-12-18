@@ -195,3 +195,12 @@ def test_marketplanet():
     assert mp.menu_lists(html, "ML") == ["public", "lowcost"]
     assert mp.tenant("https://uml.ezamawiajacy.pl/pn/ML/demand/345572/notice/public/details") == ("uml.ezamawiajacy.pl", "ML")
     assert mp.tenant("https://amw.ezamawiajacy.pl") == ("amw.ezamawiajacy.pl", None)
+
+
+def test_cuw_patterns():
+    from radar.cuw import EMAIL_RX, NAME_RX
+    assert EMAIL_RX.search("@cuw.bielsko-biala.pl") and not EMAIL_RX.search("@gmail.com")
+    for n in ["Centrum Usług Wspólnych w Tychach", "Zespół Ekonomiczno-Administracyjny Szkół i Przedszkoli w Chrzanowie",
+              "Gminny Zespół Oświaty w Bobrownikach", "ZEAS Ożarowice", "Miejski Zarząd Oświaty"]:
+        assert NAME_RX.search(n), n
+    assert not NAME_RX.search("Gmina Kalety")

@@ -33,8 +33,11 @@ jobs:
       - name: Szkoły i przedszkola (RSPO)
         run: python -m radar rspo --data dane --states 12
 
+      - name: CUW, ZEAS i organy prowadzące (z RSPO)
+        run: python -m radar obsluga --data dane --minutes 120
+
       - name: Buduj rejestr
-        run: python -m radar registry --data dane --minutes 280
+        run: python -m radar registry --data dane --minutes 150
 
       - name: Zapisz dane
         if: always()
