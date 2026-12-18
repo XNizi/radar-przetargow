@@ -10,6 +10,12 @@ import re
 import time
 from datetime import datetime, timezone
 
+
+def _ts(v: str) -> datetime:
+    """Czas z pliku stanu; stare zapisy nie mają strefy - traktujemy je jako UTC."""
+    d = datetime.fromisoformat(v)
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
 from bs4 import BeautifulSoup
 
 from .http import get, get_json
@@ -81,7 +87,7 @@ def build(store, log=print, refresh_days: int = 60, budget_min: float = 300):
             break
         cur = units.get(n["id"])
         if cur and cur.get("card_at"):
-            age = (now - datetime.fromisoformat(cur["card_at"])).days
+            age = (now - _ts(cur["card_at"])).days
             if age < refresh_days:
                 continue
         try:

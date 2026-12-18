@@ -10,6 +10,12 @@ Każda jednostka ma ten sam szablon, więc jeden parser obsługuje wszystkie.
 """
 import re
 from datetime import datetime, timezone
+
+
+def _ts(v: str) -> datetime:
+    """Czas z pliku stanu; stare zapisy nie mają strefy - traktujemy je jako UTC."""
+    d = datetime.fromisoformat(v)
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
@@ -199,7 +205,7 @@ def collect(store, units: list[dict], log=print, rediscover_days: int = 30,
         base = unit_base(u["bip"])
         entry = lists.get(base) or {}
         try:
-            age = (now - datetime.fromisoformat(entry["found"])).days if entry.get("found") else 999
+            age = (now - _ts(entry["found"])).days if entry.get("found") else 999
             if age >= rediscover_days:
                 entry = {"urls": discover_lists(base), "found": now.isoformat()[:19]}
                 lists[base] = entry

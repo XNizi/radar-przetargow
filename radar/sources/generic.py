@@ -17,6 +17,12 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
+
+
+def _ts(v: str) -> datetime:
+    """Czas z pliku stanu; stare zapisy nie mają strefy - traktujemy je jako UTC."""
+    d = datetime.fromisoformat(v)
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
@@ -151,7 +157,7 @@ def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
 
 def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple[dict, list[dict]]:
     recs = []
-    age = (now - datetime.fromisoformat(entry["found"])).days if entry.get("found") else 999
+    age = (now - _ts(entry["found"])).days if entry.get("found") else 999
     if age >= rediscover_days:
         sections, nav, base = find_sections(u["bip"])
         entry = {"found": now.isoformat()[:19], "sections": sections, "base": base,
