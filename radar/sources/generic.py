@@ -1,0 +1,226 @@
+"""Uniwersalny obserwator BIP-ów i stron zamawiających (własne domeny, różne CMS-y).
+
+1. Odkrywanie (raz na 30 dni na jednostkę): na stronie BIP szukamy linków do
+   działów typu "Zamówienia publiczne", "Zapytania ofertowe", "Zamówienia do
+   170 000 zł", "Przetargi" (bez nieruchomości) - także jeden poziom niżej.
+2. Codziennie: otwieramy każdy dział i wyciągamy linki do pojedynczych ogłoszeń
+   (ten sam host, dłuższy tekst linku, nie z menu). Link, którego jeszcze nie
+   było, to nowe ogłoszenie.
+3. Przy pierwszym obejrzeniu działu wszystkie linki zapisujemy jako "stan
+   wyjściowy" (nie trafiają do zestawienia), żeby nie zasypać go archiwum.
+
+Nie zadziała wszędzie (strony w JS, nietypowe menu) - wtedy jednostka trafia do
+raportu state/bip_generic.json z opisem problemu.
+"""
+import re
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
+from urllib.parse import urljoin, urlparse
+
+from bs4 import BeautifulSoup
+
+from ..classify import classify_title
+from ..http import get
+
+SECTION = re.compile(
+    r"zam[óo]wieni[ae] publiczn|zam[óo]wieni[ae] (do|poniżej|powyżej|o warto)|zapytani[ae] ofertow|"
+    r"^przetargi$|przetargi i zam|og[łl]oszeni[ae] o zam[óo]wieni|zam[óo]wieni[ae] bagateln|"
+    r"zam[óo]wieni[ae]( |$)|rozeznani[ae] rynku|postępowani[ae] o udzieleni|zaproszeni[ae] do składania",
+    re.I,
+)
+NOT_SECTION = re.compile(r"nieruchomo|plan (zam|postęp)|regulamin|sprawozdan|rejestr umów|"
+                         r"interpelac|pracy|nabor|nabór|archiw|instrukc|poradnik|rodo|jak złożyć", re.I)
+DATE = re.compile(r"\b(\d{1,2})[.\-/](\d{1,2})[.\-/](20\d{2})\b|\b(20\d{2})-(\d{2})-(\d{2})\b")
+SKIP_EXT = re.compile(r"\.(pdf|docx?|xlsx?|odt|ods|zip|rar|7z|jpg|jpeg|png|xml|xades|sig)$", re.I)
+
+# hosty obsługiwane przez dedykowane zbieracze albo platformy (nie obserwujemy ich tu)
+OWN_SOURCES = re.compile(r"(^|\.)(gov\.pl|platformazakupowa\.pl|ezamawiajacy\.pl|logintrade\.(net|pl)|"
+                         r"eb2b\.com\.pl|smartpzp\.pl|ezamowienia\.gov\.pl|epuap\.gov\.pl)$")
+
+
+def _host(url):
+    return (urlparse(url).hostname or "").lower()
+
+
+def _norm(url: str) -> str:
+    p = urlparse(url)
+    return f"{p.scheme}://{p.netloc.lower()}{p.path.rstrip('/') or '/'}" + (f"?{p.query}" if p.query else "")
+
+
+def _links(soup, base_url: str):
+    host = _host(base_url)
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        if href.startswith(("mailto:", "tel:", "javascript:", "#")):
+            continue
+        url = urljoin(base_url, href).split("#")[0]
+        if _host(url) != host:
+            continue
+        text = " ".join(a.get_text(" ").split()) or (a.get("title") or "").strip()
+        yield url, text
+
+
+def find_sections(bip_url: str) -> tuple[list[str], set[str]]:
+    """Zwraca (działy z zamówieniami, linki menu ze strony głównej)."""
+    html, final = get(bip_url, delay=1.0, with_url=True, timeout=30)
+    soup = BeautifulSoup(html, "lxml")
+    nav = {_norm(u) for u, _ in _links(soup, final)}
+    first = []
+    for u, t in _links(soup, final):
+        if t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t) and not SKIP_EXT.search(u):
+            n = _norm(u)
+            if n not in first and n != _norm(final):
+                first.append(n)
+    sections = list(first[:6])
+    # jeden poziom niżej: np. "Zamówienia publiczne" -> "Zamówienia do 170 000 zł"
+    for s in first[:4]:
+        try:
+            sub = BeautifulSoup(get(s, delay=1.0, timeout=30), "lxml")
+        except RuntimeError:
+            continue
+        for u, t in _links(sub, s):
+            n = _norm(u)
+            if (t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t)
+                    and n not in sections and n not in nav and not SKIP_EXT.search(u)):
+                sections.append(n)
+    return sections[:10], nav
+
+
+def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
+    """Linki do pojedynczych ogłoszeń w dziale."""
+    soup = BeautifulSoup(html, "lxml")
+    for tag in soup.select("nav, header, footer, script, style, noscript"):
+        tag.decompose()
+    sec_path = urlparse(page_url).path.rstrip("/")
+    out, seen = [], set()
+    for a in soup.find_all("a", href=True):
+        url = urljoin(page_url, a["href"].strip()).split("#")[0]
+        if _host(url) != _host(page_url) or SKIP_EXT.search(urlparse(url).path):
+            continue
+        n = _norm(url)
+        if n in nav or n in seen or n == _norm(page_url):
+            continue
+        text = " ".join(a.get_text(" ").split()) or (a.get("title") or "").strip()
+        under = urlparse(url).path.startswith(sec_path + "/") if sec_path else False
+        # krótkie linki ("więcej", "czytaj") bierzemy tylko spod adresu działu
+        if len(text) < 20 and not under:
+            continue
+        if re.fullmatch(r"(czytaj|więcej|zobacz|szczegóły|pokaż)[\w\s→»>.]*", text, re.I) and not under:
+            continue
+        if re.search(r"^(strona|następna|poprzednia|\d+)$|drukuj|rss|mapa strony|deklaracja dostęp", text, re.I):
+            continue
+        seen.add(n)
+        # data w okolicy linku
+        ctx = " ".join((a.find_parent(["li", "tr", "article", "div"]) or a).get_text(" ").split())[:400]
+        m = DATE.search(ctx)
+        pub = None
+        if m:
+            if m.group(3):
+                pub = f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+            else:
+                pub = f"{m.group(4)}-{m.group(5)}-{m.group(6)}"
+        title = text if len(text) >= 20 else ctx[:200]
+        out.append({"url": n, "title": title, "published": pub, "under": under})
+    # jeśli są linki pod adresem działu, to prawie na pewno one są ogłoszeniami
+    if any(i["under"] for i in out):
+        out = [i for i in out if i["under"]]
+    return out[:60]
+
+
+def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple[dict, list[dict]]:
+    recs = []
+    age = (now - datetime.fromisoformat(entry["found"])).days if entry.get("found") else 999
+    if age >= rediscover_days:
+        sections, nav = find_sections(u["bip"])
+        entry = {"found": now.isoformat()[:19], "sections": sections,
+                 "seen_sections": entry.get("seen_sections", [])}
+    elif entry.get("sections"):
+        # menu strony liczymy na bieżąco (nie trzymamy go w stanie - byłoby za duże)
+        html, final = get(u["bip"], delay=1.0, with_url=True, timeout=30)
+        nav = {_norm(x) for x, _ in _links(BeautifulSoup(html, "lxml"), final)}
+    else:
+        nav = set()
+    seen_sections = set(entry.get("seen_sections", []))
+    items_total = 0
+    for s in entry.get("sections", []):
+        items = extract_items(get(s, delay=1.0, timeout=30), s, nav)
+        items_total += len(items)
+        baseline = s not in seen_sections
+        for it in items:
+            recs.append({
+                "id": "web:" + it["url"].split("://", 1)[1],
+                "source": "bip-www",
+                "kind": classify_title(it["title"]),
+                "title": it["title"], "buyer": u.get("name"), "buyer_nip": u.get("nip"),
+                "city": u.get("gmina"), "province": (u.get("wojewodztwo") or "").lower() or None,
+                "published": it["published"], "url": it["url"], "docs_url": it["url"],
+                "ext": {"section": s, "baseline": baseline or None},
+            })
+        seen_sections.add(s)
+    entry["seen_sections"] = sorted(seen_sections)
+    entry["items"] = items_total
+    entry.pop("error", None)
+    return entry, recs
+
+
+def collect(store, units: list[dict], log=print, budget_min: float = 120,
+            rediscover_days: int = 30, workers: int = 8):
+    t0 = time.time()
+    st = store.state("bip_generic")
+    entries = st.setdefault("units", {})
+    now = datetime.now(timezone.utc)
+    todo, hosts = [], set()
+    for u in units:
+        b = u.get("bip")
+        if not b:
+            continue
+        h = _host(b if "://" in b else "https://" + b)
+        if not h or OWN_SOURCES.search(h) or h.endswith(".bip.gov.pl") or h in hosts:
+            continue
+        hosts.add(h)  # jedna jednostka na host - działy znajdziemy z jej strony
+        todo.append({**u, "bip": b if "://" in b else "https://" + b})
+    todo.sort(key=lambda u: u["bip"])
+    cursor = st.get("cursor", 0) % max(1, len(todo))
+    order = todo[cursor:] + todo[:cursor]
+    log(f"  bip-www: {len(todo)} stron, start od #{cursor}, {workers} wątków")
+    lock = threading.Lock()
+    new = done = 0
+    stop = threading.Event()
+
+    def work(u):
+        if stop.is_set() or time.time() - t0 > budget_min * 60:
+            stop.set()
+            return u, None, None, "budżet"
+        key = u["bip"]
+        try:
+            entry, recs = _watch_unit(u, dict(entries.get(key) or {}), store, now, rediscover_days)
+            return u, entry, recs, None
+        except Exception as e:  # noqa: BLE001 - jedna strona nie może zatrzymać reszty
+            e2 = dict(entries.get(key) or {})
+            e2["error"] = str(e)[:160]
+            e2.setdefault("found", now.isoformat()[:19])
+            return u, e2, [], str(e)
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        futures = [ex.submit(work, u) for u in order]
+        for f in as_completed(futures):
+            u, entry, recs, err = f.result()
+            if err == "budżet":
+                continue
+            with lock:
+                done += 1
+                entries[u["bip"]] = entry
+                for r in recs:
+                    if store.upsert(r) and not (r.get("ext") or {}).get("baseline"):
+                        new += 1
+    st["cursor"] = (cursor + done) % max(1, len(todo))
+    st["last_run"] = now.isoformat()[:19]
+    ok = sum(1 for e in entries.values() if e.get("sections") and not e.get("error"))
+    st["summary"] = {"stron": len(todo), "z_dzialami": ok,
+                     "bez_dzialow": sum(1 for e in entries.values() if not e.get("sections") and not e.get("error")),
+                     "bledy": sum(1 for e in entries.values() if e.get("error"))}
+    store.save_state("bip_generic", st)
+    log(f"  bip-www: sprawdzono {done}, nowych {new}; {st['summary']}")
+    return new

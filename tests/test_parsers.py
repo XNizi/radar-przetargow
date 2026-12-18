@@ -136,3 +136,17 @@ def test_all_units_merge():
             json.dumps({"key": "2", "name": "Gmina Y", "www": "https://y.bip.gov.pl"}) + "\n")
         u = all_units(s)
         assert [x["name"] for x in u] == ["Miasto Kalety", "Gmina Y"]
+
+
+def test_generic_items():
+    from radar.sources import generic
+    page = "https://bip.orzesze.pl/bip/zamowienia-do-170-000-zl"
+    items = generic.extract_items((FX / "www_section.html").read_text(), page, set())
+    assert [i["title"] for i in items] == [
+        "ZGKiM Orzesze - Zakup energii elektrycznej na potrzeby zasilania obiektów",
+        "Zapytanie ofertowe na dostawę pufów do przedszkola"]
+    assert items[0]["published"] == "2026-09-30" and items[1]["published"] == "2026-12-18"
+    assert generic.SECTION.search("Zamówienia do 170 000 zł")
+    assert generic.SECTION.search("Zapytania ofertowe")
+    assert generic.NOT_SECTION.search("Przetargi nieruchomości")
+    assert generic.OWN_SOURCES.search("samorzad.gov.pl") and not generic.OWN_SOURCES.search("bip.orzesze.pl")

@@ -10,11 +10,11 @@ import time
 import traceback
 
 from . import buyers, digest, registry
-from .sources import bk, bzp, ezamowienia, platformazakupowa, samorzad, ssdip, ted
+from .sources import bk, bzp, ezamowienia, generic, platformazakupowa, samorzad, ssdip, ted
 from .units import all_units
 from .store import Store
 
-ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "bip-govpl", "bip-ssdip"]
+ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "bip-govpl", "bip-ssdip", "bip-www"]
 
 
 def log(msg):
@@ -41,6 +41,8 @@ def cmd_collect(args):
                 n = platformazakupowa.collect(store, log=log)
             elif name == "bip-govpl":
                 n = samorzad.collect(store, all_units(store), log=log, budget_min=args.bip_minutes)
+            elif name == "bip-www":
+                n = generic.collect(store, all_units(store), log=log, budget_min=args.www_minutes)
             elif name == "bip-ssdip":
                 n = ssdip.collect(store, all_units(store), log=log, budget_min=args.bip_minutes)
             else:
@@ -77,7 +79,8 @@ def main(argv=None):
     c.add_argument("--data", required=True)
     c.add_argument("--only")
     c.add_argument("--days", type=int, default=2)
-    c.add_argument("--bip-minutes", type=float, default=120)
+    c.add_argument("--bip-minutes", type=float, default=60)
+    c.add_argument("--www-minutes", type=float, default=150)
     r = sub.add_parser("registry")
     r.add_argument("--data", required=True)
     r.add_argument("--minutes", type=float, default=300)

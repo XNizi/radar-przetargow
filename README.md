@@ -16,6 +16,7 @@ Dane trafiają do prywatnego repo `XNizi/radar-przetargow-dane`.
 | Baza Konkurencyjności | zapytania ofertowe z projektów unijnych | publiczne API |
 | platformazakupowa.pl | trwające postępowania tysięcy zamawiających | lista `/all` |
 | BIP-y na *.bip.gov.pl (SSDIP) | tabela zamówień + RSS artykułów (zapytania wrzucane jako artykuły), ok. 2 tys. jednostek | parser platformy |
+| Inne BIP-y i strony zamawiających | uniwersalny obserwator: sam znajduje działy „Zamówienia publiczne / Zapytania ofertowe / do 170 000 zł” i codziennie sprawdza nowe linki | heurystyka, raport w `state/bip_generic.json` |
 | BIP-y na gov.pl | zamówienia i zapytania gmin, szkół, przedszkoli, OPS-ów... | parser szablonu gov.pl |
 
 Rejestr zamawiających (adres BIP, NIP, województwo) pochodzi z oficjalnego spisu

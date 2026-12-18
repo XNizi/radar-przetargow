@@ -9,6 +9,7 @@ SOURCE_NAMES = {
     "platformazakupowa": "platformazakupowa.pl",
     "bip-govpl": "BIP-y na gov.pl",
     "bip-ssdip": "BIP-y na *.bip.gov.pl",
+    "bip-www": "Inne BIP-y i strony zamawiających",
 }
 
 
@@ -25,7 +26,8 @@ def _open(rec: dict, today: str) -> bool:
 
 def write(store, filters=None) -> str:
     today = date.today().isoformat()
-    recs = [r for r in store.new_records() if r["kind"] == "nowe" and _open(r, today)]
+    recs = [r for r in store.new_records() if r["kind"] == "nowe" and _open(r, today)
+            and not (r.get("ext") or {}).get("baseline")]
     # to samo postępowanie z BZP i z listy platformy e-Zamówienia pokazujemy raz
     bzp_tenders = {(r.get("ext") or {}).get("tenderId") for r in recs if r["source"] == "bzp"}
     recs = [r for r in recs if not (r["source"] == "ezamowienia"
