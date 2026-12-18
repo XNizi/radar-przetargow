@@ -19,6 +19,12 @@ Dane trafiają do prywatnego repo `XNizi/radar-przetargow-dane`.
 Rejestr zamawiających (adres BIP, NIP, województwo) pochodzi z oficjalnego spisu
 BIP (`gov.pl/bip`). Spis jest niepełny, więc z czasem dołożymy inne listy.
 
+Drugie, pełniejsze źródło listy zamawiających to historia BZP: każde ogłoszenie
+ma nazwę, NIP/REGON, stronę internetową i adres platformy zamawiającego.
+`python -m radar buyers` przechodzi ogłoszenia wstecz (do roku) i zapisuje
+`registry/buyers.jsonl` oraz raport `registry/hosts.md` (które systemy są
+najczęstsze, czyli dla których pisać kolejne parsery).
+
 Rodzaj publikacji (`kind`): `nowe` (można złożyć ofertę), `zmiana`, `wynik`
 (wynik, wybór oferty, unieważnienie, otwarcie ofert), `inne`.
 

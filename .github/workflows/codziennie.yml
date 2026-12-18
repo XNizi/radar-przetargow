@@ -40,6 +40,10 @@ jobs:
           ONLY="${{ github.event.inputs.only }}"
           python -m radar collect --data dane --bip-minutes 150 ${ONLY:+--only $ONLY}
 
+      - name: Zamawiający z historii BZP
+        if: always()
+        run: python -m radar buyers --data dane --minutes 90
+
       - name: Zapisz dane
         if: always()
         working-directory: dane

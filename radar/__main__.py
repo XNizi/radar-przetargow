@@ -1,14 +1,15 @@
 """Uruchamianie:
     python -m radar collect --data ../dane            # codzienny zbiór
     python -m radar collect --data ../dane --only bzp,bk
-    python -m radar registry --data ../dane           # odświeżenie rejestru zamawiających
+    python -m radar registry --data ../dane           # rejestr ze spisu BIP
+    python -m radar buyers --data ../dane             # zamawiający z historii BZP
 """
 import argparse
 import sys
 import time
 import traceback
 
-from . import digest, registry
+from . import buyers, digest, registry
 from .sources import bk, bzp, ezamowienia, platformazakupowa, samorzad
 from .store import Store
 
@@ -59,6 +60,12 @@ def cmd_registry(args):
     return 0
 
 
+def cmd_buyers(args):
+    store = Store(args.data)
+    buyers.collect(store, log=log, budget_min=args.minutes, max_days_back=args.days_back)
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="radar")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -70,8 +77,12 @@ def main(argv=None):
     r = sub.add_parser("registry")
     r.add_argument("--data", required=True)
     r.add_argument("--minutes", type=float, default=300)
+    b = sub.add_parser("buyers")
+    b.add_argument("--data", required=True)
+    b.add_argument("--minutes", type=float, default=60)
+    b.add_argument("--days-back", type=int, default=365)
     args = p.parse_args(argv)
-    return {"collect": cmd_collect, "registry": cmd_registry}[args.cmd](args)
+    return {"collect": cmd_collect, "registry": cmd_registry, "buyers": cmd_buyers}[args.cmd](args)
 
 
 if __name__ == "__main__":

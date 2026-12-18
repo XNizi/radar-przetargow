@@ -83,3 +83,16 @@ def test_store_and_digest():
 
 def test_digest_cell():
     assert digest._cell("ZAPYTANIE\nNR 10 | test", 100) == "ZAPYTANIE NR 10 / test"
+
+
+def test_bzp_buyer_body():
+    from radar.buyers import host_of, parse_body, system_of
+    a = parse_body((FX / "bzp_small.txt").read_text())
+    assert a["www"] == "https://www.katowice-airport.com/pl/biznes/przetargi"
+    assert a["kind"].startswith("Zamawiający sektorowy")
+    b = parse_body((FX / "bzp_cn.txt").read_text())
+    assert b["www"] == "https://www.polsl.pl"
+    assert b["platform"] == "https://polsl.ezamawiajacy.pl/app/login"
+    assert b["activity"] == "Edukacja"
+    assert system_of(host_of(b["platform"])) == "ezamawiajacy.pl (Marketplanet)"
+    assert system_of(host_of("https://samorzad.gov.pl/web/gmina-jaslo")) == "BIP gov.pl"
