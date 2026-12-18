@@ -29,8 +29,8 @@ NOTICE_TYPES = [
     "ConcessionUpdateAgreementNotice",
     "ContractPerformingNotice",    # wykonanie umowy
     "CircumstancesFulfillmentNotice",
-    "TenderPlanNotice",            # plan postępowań
 ]
+# TenderPlanNotice (plany postępowań) - ten endpoint go nie obsługuje (HTTP 400)
 
 
 def _day_notices(notice_type: str, day: str):
@@ -89,18 +89,28 @@ def collect(store, days_back: int = 2, log=print):
         start = min(start, date.fromisoformat(st["last_full_day"]) + timedelta(days=1))
     start = max(start, today - timedelta(days=14))  # nie cofamy się w nieskończoność
     new = 0
+    failed = []
     d = start
     while d <= today:
         day = d.isoformat()
+        day_ok = True
         for t in NOTICE_TYPES:
             cnt = 0
-            for n in _day_notices(t, day):
-                cnt += 1
-                if store.upsert(_record(n)):
-                    new += 1
-            log(f"  bzp {day} {t}: {cnt}")
-        if d < today:
+            try:
+                for n in _day_notices(t, day):
+                    cnt += 1
+                    if store.upsert(_record(n)):
+                        new += 1
+            except RuntimeError as e:
+                day_ok = False
+                failed.append(f"{day} {t}: {e}")
+            if cnt:
+                log(f"  bzp {day} {t}: {cnt}")
+        if d < today and day_ok and st.get("last_full_day", "") >= (d - timedelta(days=1)).isoformat() or (d < today and day_ok and not st.get("last_full_day")):
             st["last_full_day"] = day
         d += timedelta(days=1)
     store.save_state("bzp", st)
+    if failed:
+        # dzień z błędem nie jest oznaczony jako kompletny - następny przebieg go powtórzy
+        raise RuntimeError("BZP: nie pobrano " + "; ".join(failed[:5]))
     return new
