@@ -15,6 +15,7 @@ Dane trafiają do prywatnego repo `XNizi/radar-przetargow-dane`.
 | Platforma e-Zamówienia | postępowania prowadzone na platformie, także bez ogłoszenia w BZP | publiczne API wyszukiwarki |
 | Baza Konkurencyjności | zapytania ofertowe z projektów unijnych | publiczne API |
 | platformazakupowa.pl | trwające postępowania tysięcy zamawiających | lista `/all` |
+| BIP-y na *.bip.gov.pl (SSDIP) | tabela zamówień + RSS artykułów (zapytania wrzucane jako artykuły), ok. 2 tys. jednostek | parser platformy |
 | BIP-y na gov.pl | zamówienia i zapytania gmin, szkół, przedszkoli, OPS-ów... | parser szablonu gov.pl |
 
 Rejestr zamawiających (adres BIP, NIP, województwo) pochodzi z oficjalnego spisu

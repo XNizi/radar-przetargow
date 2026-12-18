@@ -8,6 +8,7 @@ SOURCE_NAMES = {
     "bk": "Baza Konkurencyjności",
     "platformazakupowa": "platformazakupowa.pl",
     "bip-govpl": "BIP-y na gov.pl",
+    "bip-ssdip": "BIP-y na *.bip.gov.pl",
 }
 
 

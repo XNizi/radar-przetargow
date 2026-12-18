@@ -108,3 +108,31 @@ def test_ted_record():
     assert r["kind"] == "nowe" and r["title"] == "Dostawa mebli do przedszkola"
     assert r["buyer"] == "Gmina X" and r["deadline"] == "2026-12-30" and r["province"] == "PL21"
     assert r["cpv"] == "39160000"
+
+
+def test_ssdip():
+    from radar.sources import ssdip
+    rows = ssdip.parse_table((FX / "ssdip_list.html").read_text())
+    assert [r["pid"] for r in rows] == ["67737", "67313"]
+    assert rows[0]["deadline"] is None and rows[0]["mode"] == "zamówienie z wolnej ręki"
+    assert ssdip._iso_deadline(rows[1]["deadline"]) == "2026-12-29T10:00:00"
+    d = ssdip.parse_detail((FX / "ssdip_detail.html").read_text())
+    assert d["rodzaj ogłoszenia"] == "Ogłoszenie o zamówieniu" and d["miasto"] == "Kalety"
+    items = ssdip.parse_rss((FX / "ssdip_rss.xml").read_text())
+    proc = [i["title"] for i in items if ssdip.is_procurement_article(i["title"], i["desc"])]
+    assert proc == ["Zapytanie ofertowe na dostawę pufów do świetlicy"]
+    assert items[1]["published"] == "2026-12-18T09:00:00"
+    assert ssdip.is_ssdip("http://kalety.bip.gov.pl") and not ssdip.is_ssdip("https://samorzad.gov.pl/web/x")
+
+
+def test_all_units_merge():
+    import json, tempfile
+    from radar.units import all_units
+    with tempfile.TemporaryDirectory() as d:
+        s = Store(d)
+        s.save_registry({1: {"id": 1, "name": "Miasto Kalety", "bip": "http://kalety.bip.gov.pl", "nip": "1"}})
+        (Path(d) / "registry" / "buyers.jsonl").write_text(
+            json.dumps({"key": "1", "name": "Miasto Kalety", "www": "kalety.bip.gov.pl"}) + "\n" +
+            json.dumps({"key": "2", "name": "Gmina Y", "www": "https://y.bip.gov.pl"}) + "\n")
+        u = all_units(s)
+        assert [x["name"] for x in u] == ["Miasto Kalety", "Gmina Y"]

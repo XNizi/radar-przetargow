@@ -10,10 +10,11 @@ import time
 import traceback
 
 from . import buyers, digest, registry
-from .sources import bk, bzp, ezamowienia, platformazakupowa, samorzad, ted
+from .sources import bk, bzp, ezamowienia, platformazakupowa, samorzad, ssdip, ted
+from .units import all_units
 from .store import Store
 
-ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "bip-govpl"]
+ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "bip-govpl", "bip-ssdip"]
 
 
 def log(msg):
@@ -39,8 +40,9 @@ def cmd_collect(args):
             elif name == "platformazakupowa":
                 n = platformazakupowa.collect(store, log=log)
             elif name == "bip-govpl":
-                units = list(store.load_registry().values())
-                n = samorzad.collect(store, units, log=log, budget_min=args.bip_minutes)
+                n = samorzad.collect(store, all_units(store), log=log, budget_min=args.bip_minutes)
+            elif name == "bip-ssdip":
+                n = ssdip.collect(store, all_units(store), log=log, budget_min=args.bip_minutes)
             else:
                 log(f"  nieznane źródło: {name}")
                 continue

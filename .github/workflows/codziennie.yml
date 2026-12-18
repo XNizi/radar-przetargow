@@ -38,7 +38,7 @@ jobs:
       - name: Zbieraj
         run: |
           ONLY="${{ github.event.inputs.only }}"
-          python -m radar collect --data dane --bip-minutes 150 ${ONLY:+--only $ONLY}
+          python -m radar collect --data dane --bip-minutes 90 ${ONLY:+--only $ONLY}
 
       - name: Zapisz dane
         if: always()
