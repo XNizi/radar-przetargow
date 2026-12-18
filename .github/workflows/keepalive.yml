@@ -1,0 +1,24 @@
+name: Podtrzymanie harmonogramu
+
+# GitHub wyłącza harmonogramy w publicznym repo po 60 dniach bez aktywności.
+# Robot zapisuje dane w innym repo, więc raz w miesiącu robimy tu drobny commit.
+on:
+  schedule:
+    - cron: "13 4 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          date -u +%F > .keepalive
+          git config user.name "radar-bot"
+          git config user.email "radar-bot@users.noreply.github.com"
+          git add .keepalive
+          git commit -m "Podtrzymanie $(date -u +%F)" || exit 0
+          git push
