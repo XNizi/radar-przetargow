@@ -21,4 +21,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - run: python -c "import sys; from radar.probe import main; main(sys.argv[2:], int(sys.argv[1]))" "${{ github.event.inputs.chars }}" ${{ github.event.inputs.urls }}
+      - env:
+          URLS: ${{ github.event.inputs.urls }}
+          CHARS: ${{ github.event.inputs.chars }}
+        run: python -c "import os; from radar.probe import main; main(os.environ['URLS'].split(), int(os.environ['CHARS']))"
