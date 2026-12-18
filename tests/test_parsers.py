@@ -79,3 +79,7 @@ def test_store_and_digest():
         p = digest.write(s)
         txt = Path(p).read_text()
         assert "Razem: **1**" in txt and "Meble" in txt
+
+
+def test_digest_cell():
+    assert digest._cell("ZAPYTANIE\nNR 10 | test", 100) == "ZAPYTANIE NR 10 / test"

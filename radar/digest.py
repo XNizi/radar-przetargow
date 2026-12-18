@@ -10,6 +10,12 @@ SOURCE_NAMES = {
 }
 
 
+def _cell(text, n: int) -> str:
+    """Tekst do komórki tabeli: bez enterów i pionowych kresek."""
+    t = " ".join(str(text or "").split()).replace("|", "/")
+    return t[:n] + ("…" if len(t) > n else "")
+
+
 def _open(rec: dict, today: str) -> bool:
     dl = (rec.get("deadline") or "")[:10]
     return not dl or dl >= today
@@ -35,8 +41,8 @@ def write(store, filters=None) -> str:
                   "| Termin | Tytuł | Zamawiający | Miejscowość |", "|---|---|---|---|"]
         for r in items:
             dl = (r.get("deadline") or "")[:16].replace("T", " ")
-            title = (r["title"] or "").replace("|", "/")[:180]
-            lines.append(f"| {dl} | [{title}]({r['url']}) | {(r.get('buyer') or '').replace('|', '/')[:80]} | {r.get('city') or ''} |")
+            title = _cell(r["title"], 180)
+            lines.append(f"| {dl} | [{title}]({r['url']}) | {_cell(r.get('buyer'), 80)} | {_cell(r.get('city'), 40)} |")
         lines.append("")
     path = store.root / "digest" / f"{today}.md"
     path.write_text("\n".join(lines), encoding="utf-8")
