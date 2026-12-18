@@ -1,0 +1,44 @@
+name: Lista zamawiających z BZP (codziennie)
+
+on:
+  schedule:
+    - cron: "7 3 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "Budżet czasu w minutach"
+        default: "120"
+
+concurrency:
+  group: dane-zamawiajacy
+  cancel-in-progress: false
+
+jobs:
+  buyers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pobierz repo z danymi
+        uses: actions/checkout@v4
+        with:
+          repository: XNizi/radar-przetargow-dane
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: dane
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Zbieraj zamawiających
+        run: python -m radar buyers --data dane --minutes ${{ github.event.inputs.minutes || '120' }}
+      - name: Zapisz dane
+        if: always()
+        working-directory: dane
+        run: |
+          git config user.name "radar-bot"
+          git config user.email "radar-bot@users.noreply.github.com"
+          git add registry/buyers.jsonl registry/hosts.md state/buyers.json
+          if git diff --cached --quiet; then echo "brak zmian"; exit 0; fi
+          git commit -m "Zamawiający $(date -u +%F)"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 10; done
