@@ -23,7 +23,7 @@ def _wait(host: str, delay: float) -> None:
 
 
 def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
-        timeout: int = 40, expect_json: bool = False):
+        timeout: int = 40, expect_json: bool = False, with_url: bool = False):
     host = requests.utils.urlparse(url).hostname or ""
     err = None
     for attempt in range(tries):
@@ -38,7 +38,7 @@ def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
             if expect_json:
                 return r.json()
             r.encoding = r.encoding or r.apparent_encoding
-            return r.text
+            return (r.text, r.url) if with_url else r.text
         except (requests.RequestException, ValueError) as e:
             err = str(e)
             time.sleep(3 * (attempt + 1))

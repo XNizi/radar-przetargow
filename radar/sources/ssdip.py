@@ -122,9 +122,16 @@ def collect(store, units: list[dict], log=print, budget_min: float = 60, per_lis
             break
         done += 1
         host = urlparse(base).hostname
+        if host == "ssdip.bip.gov.pl":
+            continue
         try:
             # 1) tabela zamówień
-            rows = parse_table(get(base + "/zamowienia-publiczne/", delay=0.4))
+            html, final = get(base + "/zamowienia-publiczne/", delay=0.4, with_url=True)
+            if (urlparse(final).hostname or "").lower() != host:
+                # jednostka nie istnieje - SSDIP przekierowuje na swoją stronę główną
+                errors[base] = f"przekierowanie na {urlparse(final).hostname}"
+                continue
+            rows = parse_table(html)
             for r in rows[:per_list]:
                 nid = f"ssdip:{host}:{r['pid']}"
                 if store.has(nid):
