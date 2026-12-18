@@ -72,8 +72,9 @@ def test_store_and_digest():
         assert s.upsert(rec) is False
         s.upsert({**rec, "id": "pz:2", "kind": "wynik"})
         s.flush()
-        files = list((Path(d) / "notices").glob("*.jsonl"))
-        assert len(files) == 1 and len(files[0].read_text().splitlines()) == 2
+        import gzip
+        files = list((Path(d) / "notices").glob("*/*/*.jsonl.gz"))
+        assert len(files) == 1 and len(gzip.open(files[0], "rt").read().splitlines()) == 2
         s2 = Store(d)
         assert s2.has("pz:1") and not s2.new_ids
         p = digest.write(s)
@@ -150,3 +151,17 @@ def test_generic_items():
     assert generic.SECTION.search("Zapytania ofertowe")
     assert generic.NOT_SECTION.search("Przetargi nieruchomości")
     assert generic.OWN_SOURCES.search("samorzad.gov.pl") and not generic.OWN_SOURCES.search("bip.orzesze.pl")
+
+
+def test_store_legacy_migration():
+    import json, tempfile
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "notices").mkdir()
+        (Path(d) / "notices" / "2026-12.jsonl").write_text(
+            json.dumps({"id": "pz:9", "first_seen": "2026-12-18T10:00:00+00:00", "title": "x"}) + "\n")
+        s = Store(d)
+        assert s.has("pz:9")
+        s.flush()
+        assert not (Path(d) / "notices" / "2026-12.jsonl").exists()
+        assert (Path(d) / "notices" / "2026" / "12" / "18.jsonl.gz").exists()
+        assert Store(d).has("pz:9")

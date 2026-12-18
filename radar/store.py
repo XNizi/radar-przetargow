@@ -1,11 +1,13 @@
 """Magazyn danych w repo z danymi: pliki JSONL (czytelne diffy w gicie).
 
 Układ katalogu danych:
-  notices/RRRR-MM.jsonl   ogłoszenia, wg miesiąca pierwszego zauważenia
+  notices/RRRR/MM/DD.jsonl.gz  ogłoszenia, wg dnia pierwszego zauważenia (gzip:
+                               małe pliki, GitHub nie przyjmuje plików > 100 MB)
   registry/units.jsonl    rejestr zamawiających (BIP, NIP, region)
   state/*.json            stan zbieraczy (np. ostatnio sprawdzony dzień)
   digest/RRRR-MM-DD.md    dzienne zestawienie nowych ogłoszeń
 """
+import gzip
 import json
 import os
 from datetime import datetime, timezone
@@ -33,15 +35,29 @@ class Store:
         self._load()
 
     # ---------- ogłoszenia ----------
+    def _day_path(self, day: str) -> Path:
+        y, m, d = day.split("-")
+        return self.root / "notices" / y / m / f"{d}.jsonl.gz"
+
     def _load(self):
-        for f in sorted((self.root / "notices").glob("*.jsonl")):
-            month = f.stem
+        nd = self.root / "notices"
+        for f in sorted(nd.glob("*/*/*.jsonl.gz")):
+            day = f"{f.parent.parent.name}-{f.parent.name}-{f.name[:2]}"
+            with gzip.open(f, "rt", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.strip():
+                        rec = json.loads(line)
+                        self._index[rec["id"]] = (day, rec)
+        # stary format: notices/RRRR-MM.jsonl - przenosimy do plików dziennych
+        self._legacy = sorted(nd.glob("*.jsonl"))
+        for f in self._legacy:
             with f.open(encoding="utf-8") as fh:
                 for line in fh:
-                    line = line.strip()
-                    if line:
+                    if line.strip():
                         rec = json.loads(line)
-                        self._index[rec["id"]] = (month, rec)
+                        day = (rec.get("first_seen") or "1970-01-01")[:10]
+                        self._index[rec["id"]] = (day, rec)
+                        self._dirty.add(day)
 
     def has(self, nid: str) -> bool:
         return nid in self._index
@@ -68,27 +84,32 @@ class Store:
                 cur["updated"] = ts
                 self._dirty.add(month)
             return False
-        month = ts[:7]
+        day = ts[:10]
         rec["first_seen"] = ts
         rec["updated"] = ts
-        self._index[rec["id"]] = (month, rec)
-        self._dirty.add(month)
+        self._index[rec["id"]] = (day, rec)
+        self._dirty.add(day)
         self.new_ids.append(rec["id"])
         return True
 
     def flush(self):
-        by_month: dict[str, list[dict]] = {}
-        for month, rec in self._index.values():
-            if month in self._dirty:
-                by_month.setdefault(month, []).append(rec)
-        for month, recs in by_month.items():
+        by_day: dict[str, list[dict]] = {}
+        for day, rec in self._index.values():
+            if day in self._dirty:
+                by_day.setdefault(day, []).append(rec)
+        for day, recs in by_day.items():
             recs.sort(key=lambda r: (r["first_seen"], r["id"]))
-            path = self.root / "notices" / f"{month}.jsonl"
-            tmp = path.with_suffix(".tmp")
-            with tmp.open("w", encoding="utf-8") as fh:
+            path = self._day_path(day)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            # mtime=0 - ten sam wynik daje ten sam plik, więc git nie widzi fałszywych zmian
+            with open(tmp, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
                 for r in recs:
-                    fh.write(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n")
+                    gz.write((json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
             tmp.replace(path)
+        for f in self._legacy:
+            f.unlink(missing_ok=True)
+        self._legacy = []
         self._dirty.clear()
 
     def new_records(self) -> list[dict]:

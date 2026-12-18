@@ -24,7 +24,7 @@ def _open(rec: dict, today: str) -> bool:
     return not dl or dl >= today
 
 
-def write(store, filters=None) -> str:
+def write(store, filters=None, summary=None, failed=None) -> str:
     today = date.today().isoformat()
     recs = [r for r in store.new_records() if r["kind"] == "nowe" and _open(r, today)
             and not (r.get("ext") or {}).get("baseline")]
@@ -37,6 +37,12 @@ def write(store, filters=None) -> str:
     recs.sort(key=lambda r: (r["source"], r.get("deadline") or "9999"))
     lines = [f"# Nowe ogłoszenia {today}", "",
              f"Razem: **{len(recs)}** (wszystkie nowe publikacje z dziś; wyniki, unieważnienia i zmiany pominięte).", ""]
+    if summary is not None or failed:
+        lines += ["## Stan źródeł", "", "| Źródło | Nowych rekordów | Stan |", "|---|---|---|"]
+        for src in list(summary or {}) + [f for f in (failed or []) if f not in (summary or {})]:
+            ok = src not in (failed or [])
+            lines.append(f"| {SOURCE_NAMES.get(src, src)} | {(summary or {}).get(src, '-')} | {'✅' if ok else '❌ błąd - patrz log w Actions'} |")
+        lines.append("")
     by_src: dict[str, list[dict]] = {}
     for r in recs:
         by_src.setdefault(r["source"], []).append(r)

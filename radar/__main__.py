@@ -54,10 +54,11 @@ def cmd_collect(args):
             traceback.print_exc()
         store.flush()  # zapis po każdym źródle - awaria jednego nie kasuje reszty
         log(f"  {name}: nowych {summary.get(name, 0)} w {time.time() - t0:.0f}s")
-    path = digest.write(store)
+    path = digest.write(store, summary=summary, failed=failed)
     log(f"zestawienie: {path}")
     log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
-    return 1 if failed and not summary else 0
+    # błąd któregokolwiek źródła = czerwony przebieg w Actions (GitHub wysyła wtedy maila)
+    return 1 if failed else 0
 
 
 def cmd_registry(args):
