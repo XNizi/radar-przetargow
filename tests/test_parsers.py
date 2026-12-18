@@ -204,3 +204,8 @@ def test_cuw_patterns():
               "Gminny Zespół Oświaty w Bobrownikach", "ZEAS Ożarowice", "Miejski Zarząd Oświaty"]:
         assert NAME_RX.search(n), n
     assert not NAME_RX.search("Gmina Kalety")
+    assert not NAME_RX.search("Zespół Szkół Technicznych w Trzcianie")
+    assert not NAME_RX.search("Samodzielny Publiczny Zakład Opieki Zdrowotnej Zespół Opieki Zdrowotnej")
+    for dom in ["edukacja.czestochowa.pl", "pze-pszczyna.pl", "gzosip.jasienica.pl", "edu.strumien.pl", "sosnowiec.edu.pl"]:
+        assert EMAIL_RX.search("@" + dom), dom
+    assert not EMAIL_RX.search("@orzesze.pl")

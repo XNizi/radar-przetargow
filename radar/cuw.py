@@ -18,12 +18,14 @@ from .http import UA
 
 DETAIL = "https://rspo.gov.pl/api/Institution/{}"
 NAME_RX = re.compile(
-    r"centrum usług wspólnych|\bCUW\b|zesp[oó][łl] ekonomiczno|\bZEA?S|zesp[oó][łl] oświaty|"
-    r"\b[MG]?ZO(S|J|SiP)?\b|zarząd (edukacji|oświaty|jednostek oświat)|obsług[ia] (szkół|placówek|jednostek|oświaty)|"
-    r"wspólnej obsługi|centrum (oświaty|edukacji)|biuro obsługi (szkół|oświaty)|administracji oświaty",
+    r"centrum usług wspólnych|zesp[oó][łl] ekonomiczno|zesp[oó][łl] (obsługi|oświaty)|"
+    r"(gminny|miejski|powiatowy) zesp[oó][łl] (oświaty|ekonomiczno|obsługi)|zarząd (edukacji|oświaty|jednostek oświat)|"
+    r"obsług[ia] (szkół|placówek|jednostek (oświat|organizac)|oświaty)|wspólnej obsługi|centrum (oświaty|edukacji)|"
+    r"biuro obsługi (szkół|oświaty)|administracji oświaty|(?-i:\b(CUW|ZEAS|ZEASiP|ZEASP|GZO|MZO|GZOS|MZOS|GZOSiP|ZOJ|MZJO|ZJO|ZOS|PZE)\b)",
     re.I,
 )
-EMAIL_RX = re.compile(r"(?:^|[.@])(cuw|zeas|zeasip|zeasp|zoj|mzo|gzo|mzos|gzos|zjo|mzjo|gcuw|mcuw|zarzadedukacji|oswiata|cuwo)\.", re.I)
+# domena e-maila wspólna dla wielu szkół, wskazująca na jednostkę obsługi (cuw.x.pl, oswiata.x.pl, edukacja.x.pl...)
+EMAIL_RX = re.compile(r"(?:^|[.@-])(cuw|cuwo|gcuw|mcuw|zeas\w*|gzo\w*|mzo\w*|zoj|mzjo|zjo|pze|oswiata|edukacja|edu)[.-]|\.edu\.pl$", re.I)
 
 
 def _get(url, tries=3):
@@ -93,6 +95,12 @@ def build(store, log=print, budget_min: float = 150):
                 u[k] = v
         return u
 
+    dom_count = {}
+    for d in cache.values():
+        em = (d or {}).get("email") or ""
+        if "@" in em:
+            k = em.lower().split("@", 1)[1]
+            dom_count[k] = dom_count.get(k, 0) + 1
     for rid, d in cache.items():
         if not d:
             continue
@@ -106,8 +114,8 @@ def build(store, log=print, budget_min: float = 150):
             u["schools"] += 1
         # domena e-maila szkoły typu cuw.miasto.pl -> strona jednostki obsługującej
         em = (d.get("email") or "").lower()
-        if "@" in em and EMAIL_RX.search("@" + em.split("@", 1)[1]):
-            dom = em.split("@", 1)[1]
+        dom = em.split("@", 1)[1] if "@" in em else ""
+        if dom and dom_count[dom] >= 3 and EMAIL_RX.search("@" + dom):
             u = add("dom:" + dom, name=f"jednostka obsługi ({dom})", kind="obsługa szkół",
                     www=_site(dom), wojewodztwo=woj, source="rspo:email")
             u["schools"] += 1
