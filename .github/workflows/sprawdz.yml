@@ -1,0 +1,24 @@
+name: Sprawdź adresy (diagnostyka)
+
+on:
+  workflow_dispatch:
+    inputs:
+      urls:
+        description: "Adresy oddzielone spacją"
+        required: true
+      chars:
+        description: "Ile znaków treści pokazać"
+        default: "1500"
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python -c "import sys; from radar.probe import main; main(sys.argv[2:], int(sys.argv[1]))" "${{ github.event.inputs.chars }}" ${{ github.event.inputs.urls }}
