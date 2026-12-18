@@ -184,3 +184,14 @@ def test_naive_timestamps():
     from radar.registry import _ts
     from datetime import datetime, timezone
     assert (datetime.now(timezone.utc) - _ts("2026-12-18T10:00:00")).days >= 0
+
+
+def test_marketplanet():
+    from radar.sources import marketplanet as mp
+    html = (FX / "mp_list.html").read_text()
+    rows = mp.parse_list(html)
+    assert rows[0]["id"] == "244564" and rows[0]["organization"] == "Miasto Łódź"
+    assert mp._dt(rows[0]["offerDeadline"]) == "2026-12-21T10:00:00"
+    assert mp.menu_lists(html, "ML") == ["public", "lowcost"]
+    assert mp.tenant("https://uml.ezamawiajacy.pl/pn/ML/demand/345572/notice/public/details") == ("uml.ezamawiajacy.pl", "ML")
+    assert mp.tenant("https://amw.ezamawiajacy.pl") == ("amw.ezamawiajacy.pl", None)

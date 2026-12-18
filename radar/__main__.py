@@ -10,15 +10,30 @@ import time
 import traceback
 
 from . import buyers, digest, registry, rspo
-from .sources import bk, bzp, ezamowienia, generic, platformazakupowa, samorzad, ssdip, ted
+from .sources import bk, bzp, ezamowienia, generic, marketplanet, platformazakupowa, samorzad, ssdip, ted
 from .units import all_units
 from .store import Store
 
-ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "bip-govpl", "bip-ssdip", "bip-www"]
+ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "ezamawiajacy", "bip-govpl", "bip-ssdip", "bip-www"]
 
 
 def log(msg):
     print(msg, flush=True)
+
+
+def _platforms(store):
+    """Adresy platform zamawiających z historii BZP."""
+    import json
+    p = store.root / "registry" / "buyers.jsonl"
+    out = []
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                b = json.loads(line)
+                for k in ("platform", "www"):
+                    if b.get(k):
+                        out.append((b[k], b))
+    return out
 
 
 def cmd_collect(args):
@@ -41,6 +56,8 @@ def cmd_collect(args):
                 n = platformazakupowa.collect(store, log=log)
             elif name == "bip-govpl":
                 n = samorzad.collect(store, all_units(store, args.region), log=log, budget_min=args.bip_minutes)
+            elif name == "ezamawiajacy":
+                n = marketplanet.collect(store, _platforms(store), log=log, budget_min=45)
             elif name == "bip-www":
                 n = generic.collect(store, all_units(store, args.region), log=log, budget_min=args.www_minutes)
             elif name == "bip-ssdip":
