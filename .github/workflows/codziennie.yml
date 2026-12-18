@@ -9,6 +9,14 @@ on:
         description: "Tylko wybrane źródła, np. bzp,bk (puste = wszystkie)"
         required: false
         default: ""
+      region:
+        description: "Tylko BIP-y z województwa, np. śląskie (puste = cała Polska)"
+        required: false
+        default: ""
+      www_minutes:
+        description: "Budżet czasu obserwatora stron (min)"
+        required: false
+        default: "150"
 
 concurrency:
   group: dane-zbieranie
@@ -38,7 +46,9 @@ jobs:
       - name: Zbieraj
         run: |
           ONLY="${{ github.event.inputs.only }}"
-          python -m radar collect --data dane --bip-minutes 45 --www-minutes 150 ${ONLY:+--only $ONLY}
+          REGION="${{ github.event.inputs.region }}"
+          WWW="${{ github.event.inputs.www_minutes }}"
+          python -m radar collect --data dane --bip-minutes 45 --www-minutes ${WWW:-150} ${ONLY:+--only $ONLY} ${REGION:+--region $REGION}
 
       - name: Zapisz dane
         if: always()

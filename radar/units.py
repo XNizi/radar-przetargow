@@ -17,7 +17,31 @@ def _host(u: str | None) -> str | None:
     return h or None
 
 
-def all_units(store) -> list[dict]:
+PROVINCE_CODES = {"PL02": "dolnośląskie", "PL04": "kujawsko-pomorskie", "PL06": "lubelskie",
+                  "PL08": "lubuskie", "PL10": "łódzkie", "PL12": "małopolskie", "PL14": "mazowieckie",
+                  "PL16": "opolskie", "PL18": "podkarpackie", "PL20": "podlaskie", "PL22": "pomorskie",
+                  "PL24": "śląskie", "PL26": "świętokrzyskie", "PL28": "warmińsko-mazurskie",
+                  "PL30": "wielkopolskie", "PL32": "zachodniopomorskie"}
+
+
+def norm_region(v: str | None) -> str | None:
+    if not v:
+        return None
+    v = v.strip()
+    return PROVINCE_CODES.get(v.upper()[:4], v.lower())
+
+
+def all_units(store, region: str | None = None) -> list[dict]:
+    out = _all_units(store)
+    for u in out:
+        u["wojewodztwo"] = norm_region(u.get("wojewodztwo"))
+    if region:
+        r = norm_region(region)
+        out = [u for u in out if u.get("wojewodztwo") == r]
+    return out
+
+
+def _all_units(store) -> list[dict]:
     out, seen = [], set()
     for u in store.load_registry().values():
         h = _host(u.get("bip"))

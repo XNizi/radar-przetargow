@@ -40,11 +40,11 @@ def cmd_collect(args):
             elif name == "platformazakupowa":
                 n = platformazakupowa.collect(store, log=log)
             elif name == "bip-govpl":
-                n = samorzad.collect(store, all_units(store), log=log, budget_min=args.bip_minutes)
+                n = samorzad.collect(store, all_units(store, args.region), log=log, budget_min=args.bip_minutes)
             elif name == "bip-www":
-                n = generic.collect(store, all_units(store), log=log, budget_min=args.www_minutes)
+                n = generic.collect(store, all_units(store, args.region), log=log, budget_min=args.www_minutes)
             elif name == "bip-ssdip":
-                n = ssdip.collect(store, all_units(store), log=log, budget_min=args.bip_minutes)
+                n = ssdip.collect(store, all_units(store, args.region), log=log, budget_min=args.bip_minutes)
             else:
                 log(f"  nieznane źródło: {name}")
                 continue
@@ -88,6 +88,7 @@ def main(argv=None):
     c.add_argument("--only")
     c.add_argument("--days", type=int, default=2)
     c.add_argument("--bip-minutes", type=float, default=60)
+    c.add_argument("--region", help="tylko jednostki z województwa, np. śląskie")
     c.add_argument("--www-minutes", type=float, default=150)
     r = sub.add_parser("registry")
     r.add_argument("--data", required=True)
