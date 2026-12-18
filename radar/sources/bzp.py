@@ -1,0 +1,93 @@
+"""Biuletyn Zamówień Publicznych (e-Zamówienia) - publiczne API bez klucza.
+
+Endpoint: https://ezamowienia.gov.pl/mo-board/api/v1/notice
+Stronicowanie: PageSize<=100 + SearchAfter=<objectId ostatniego rekordu>.
+"""
+from datetime import date, timedelta
+
+from ..classify import BZP_KIND
+from ..http import get_json
+
+API = "https://ezamowienia.gov.pl/mo-board/api/v1/notice"
+NOTICE_URL = "https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/id/{}"
+TENDER_URL = "https://ezamowienia.gov.pl/mp-client/search/list/{}"
+
+# zbieramy też wyniki i zmiany - przydadzą się do historii i analizy cen
+NOTICE_TYPES = [
+    "ContractNotice",
+    "SmallContractNotice",
+    "NoticeUpdateNotice",
+    "TenderResultNotice",
+]
+
+
+def _day_notices(notice_type: str, day: str):
+    after = ""
+    for _ in range(200):  # bezpiecznik: max 20 000 rekordów dziennie na typ
+        params = {
+            "NoticeType": notice_type,
+            "PublicationDateFrom": day,
+            "PublicationDateTo": day,
+            "PageSize": 100,
+        }
+        if after:
+            params["SearchAfter"] = after
+        batch = get_json(API, params=params, delay=0.8)
+        if not batch:
+            return
+        yield from batch
+        if len(batch) < 100:
+            return
+        after = batch[-1]["objectId"]
+
+
+def _record(n: dict) -> dict:
+    tender = n.get("tenderId")
+    return {
+        "id": f"bzp:{n['objectId']}",
+        "source": "bzp",
+        "kind": BZP_KIND.get(n.get("noticeType"), "inne"),
+        "title": (n.get("orderObject") or "").strip(),
+        "buyer": n.get("organizationName"),
+        "buyer_nip": (n.get("organizationNationalId") or "").replace("-", "") or None,
+        "city": n.get("organizationCity"),
+        "province": n.get("organizationProvince"),
+        "cpv": n.get("cpvCode") or None,
+        "published": (n.get("publicationDate") or "")[:19] or None,
+        "deadline": (n.get("submittingOffersDate") or "")[:19] or None,
+        "url": NOTICE_URL.format(n["objectId"]),
+        "docs_url": TENDER_URL.format(tender) if tender else None,
+        "ext": {
+            "noticeType": n.get("noticeType"),
+            "bzpNumber": n.get("bzpNumber"),
+            "noticeNumber": n.get("noticeNumber"),
+            "tenderId": tender,
+            "belowEU": n.get("isTenderAmountBelowEU"),
+            "contractors": n.get("contractors") or None,
+        },
+    }
+
+
+def collect(store, days_back: int = 2, log=print):
+    st = store.state("bzp")
+    today = date.today()
+    start = today - timedelta(days=days_back)
+    if st.get("last_full_day"):
+        start = min(start, date.fromisoformat(st["last_full_day"]) + timedelta(days=1))
+    start = max(start, today - timedelta(days=14))  # nie cofamy się w nieskończoność
+    new = 0
+    d = start
+    while d <= today:
+        day = d.isoformat()
+        for t in NOTICE_TYPES:
+            cnt = 0
+            for n in _day_notices(t, day):
+                cnt += 1
+                if store.upsert(_record(n)):
+                    new += 1
+            log(f"  bzp {day} {t}: {cnt}")
+        if d < today:
+            st["last_full_day"] = day
+        d += timedelta(days=1)
+    store.save_state("bzp", st)
+    return new

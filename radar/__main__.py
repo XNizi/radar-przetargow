@@ -1,0 +1,78 @@
+"""Uruchamianie:
+    python -m radar collect --data ../dane            # codzienny zbiór
+    python -m radar collect --data ../dane --only bzp,bk
+    python -m radar registry --data ../dane           # odświeżenie rejestru zamawiających
+"""
+import argparse
+import sys
+import time
+import traceback
+
+from . import digest, registry
+from .sources import bk, bzp, ezamowienia, platformazakupowa, samorzad
+from .store import Store
+
+ALL = ["bzp", "ezamowienia", "bk", "platformazakupowa", "bip-govpl"]
+
+
+def log(msg):
+    print(msg, flush=True)
+
+
+def cmd_collect(args):
+    store = Store(args.data)
+    only = args.only.split(",") if args.only else ALL
+    summary, failed = {}, []
+    for name in only:
+        t0 = time.time()
+        log(f"== {name}")
+        try:
+            if name == "bzp":
+                n = bzp.collect(store, days_back=args.days, log=log)
+            elif name == "ezamowienia":
+                n = ezamowienia.collect(store, log=log)
+            elif name == "bk":
+                n = bk.collect(store, log=log)
+            elif name == "platformazakupowa":
+                n = platformazakupowa.collect(store, log=log)
+            elif name == "bip-govpl":
+                units = list(store.load_registry().values())
+                n = samorzad.collect(store, units, log=log, budget_min=args.bip_minutes)
+            else:
+                log(f"  nieznane źródło: {name}")
+                continue
+            summary[name] = n
+        except Exception:
+            failed.append(name)
+            traceback.print_exc()
+        store.flush()  # zapis po każdym źródle - awaria jednego nie kasuje reszty
+        log(f"  {name}: nowych {summary.get(name, 0)} w {time.time() - t0:.0f}s")
+    path = digest.write(store)
+    log(f"zestawienie: {path}")
+    log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
+    return 1 if failed and not summary else 0
+
+
+def cmd_registry(args):
+    store = Store(args.data)
+    registry.build(store, log=log, budget_min=args.minutes)
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="radar")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("collect")
+    c.add_argument("--data", required=True)
+    c.add_argument("--only")
+    c.add_argument("--days", type=int, default=2)
+    c.add_argument("--bip-minutes", type=float, default=120)
+    r = sub.add_parser("registry")
+    r.add_argument("--data", required=True)
+    r.add_argument("--minutes", type=float, default=300)
+    args = p.parse_args(argv)
+    return {"collect": cmd_collect, "registry": cmd_registry}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,53 @@
+name: Zbieranie ogłoszeń (codziennie)
+
+on:
+  schedule:
+    - cron: "23 5 * * *"   # ok. 6:23 czasu polskiego zimą
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Tylko wybrane źródła, np. bzp,bk (puste = wszystkie)"
+        required: false
+        default: ""
+
+concurrency:
+  group: dane
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pobierz repo z danymi
+        uses: actions/checkout@v4
+        with:
+          repository: XNizi/radar-przetargow-dane
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: dane
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Zbieraj
+        run: |
+          ONLY="${{ github.event.inputs.only }}"
+          python -m radar collect --data dane --bip-minutes 150 ${ONLY:+--only $ONLY}
+
+      - name: Zapisz dane
+        if: always()
+        working-directory: dane
+        run: |
+          git config user.name "radar-bot"
+          git config user.email "radar-bot@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "brak zmian"; exit 0; fi
+          git commit -m "Dane $(date -u +%F)"
+          git pull --rebase
+          git push

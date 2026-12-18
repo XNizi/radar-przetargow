@@ -1,0 +1,43 @@
+"""Dzienne zestawienie nowych ogłoszeń (Markdown w repo z danymi)."""
+from datetime import date, datetime
+
+SOURCE_NAMES = {
+    "bzp": "Biuletyn Zamówień Publicznych",
+    "ezamowienia": "Platforma e-Zamówienia",
+    "bk": "Baza Konkurencyjności",
+    "platformazakupowa": "platformazakupowa.pl",
+    "bip-govpl": "BIP-y na gov.pl",
+}
+
+
+def _open(rec: dict, today: str) -> bool:
+    dl = (rec.get("deadline") or "")[:10]
+    return not dl or dl >= today
+
+
+def write(store, filters=None) -> str:
+    today = date.today().isoformat()
+    recs = [r for r in store.new_records() if r["kind"] == "nowe" and _open(r, today)]
+    # to samo postępowanie z BZP i z listy platformy e-Zamówienia pokazujemy raz
+    bzp_tenders = {(r.get("ext") or {}).get("tenderId") for r in recs if r["source"] == "bzp"}
+    recs = [r for r in recs if not (r["source"] == "ezamowienia"
+                                    and r["id"].split(":", 1)[1] in bzp_tenders)]
+    if filters:
+        recs = [r for r in recs if filters(r)]
+    recs.sort(key=lambda r: (r["source"], r.get("deadline") or "9999"))
+    lines = [f"# Nowe ogłoszenia {today}", "",
+             f"Razem: **{len(recs)}** (wszystkie nowe publikacje z dziś; wyniki, unieważnienia i zmiany pominięte).", ""]
+    by_src: dict[str, list[dict]] = {}
+    for r in recs:
+        by_src.setdefault(r["source"], []).append(r)
+    for src, items in by_src.items():
+        lines += [f"## {SOURCE_NAMES.get(src, src)} ({len(items)})", "",
+                  "| Termin | Tytuł | Zamawiający | Miejscowość |", "|---|---|---|---|"]
+        for r in items:
+            dl = (r.get("deadline") or "")[:16].replace("T", " ")
+            title = (r["title"] or "").replace("|", "/")[:180]
+            lines.append(f"| {dl} | [{title}]({r['url']}) | {(r.get('buyer') or '').replace('|', '/')[:80]} | {r.get('city') or ''} |")
+        lines.append("")
+    path = store.root / "digest" / f"{today}.md"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return str(path)

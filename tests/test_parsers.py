@@ -1,0 +1,81 @@
+import json
+import tempfile
+from pathlib import Path
+
+from radar import digest
+from radar.classify import classify_title
+from radar.registry import parse_card
+from radar.sources import platformazakupowa, samorzad
+from radar.store import Store
+
+FX = Path(__file__).parent / "fixtures"
+
+
+def test_platformazakupowa_list():
+    items = platformazakupowa.parse_list((FX / "pz_list.html").read_text())
+    assert len(items) == 2
+    a = items[0]
+    assert a["tid"] == "1425587"
+    assert a["title"].startswith("Wykonanie dokumentacji projektowej")
+    assert "(ID" not in a["title"]
+    assert a["buyer"] == "Gmina Wielka Nieszawka"
+    assert a["deadline"] == "2026-12-18T20:28:00"
+    assert items[1]["buyer"] == "Urząd Miejski w Świętochłowicach"
+
+
+def test_gov_detail():
+    d = samorzad.parse_detail((FX / "gov_detail.html").read_text())
+    assert d["title"].startswith("Świadczenie usług pocztowych")
+    assert d["status zamówienia"] == "Aktualne"
+    assert d["rodzaj ogłoszenia"] == "Ogłoszenie o zamówieniu"
+    assert d["data zakończenia"] == "20.11.2026 10:00"
+    assert d["published"] == "2026-11-12T12:49:00"
+
+
+def test_gov_list():
+    base = "https://samorzad.gov.pl/web/zs-kostomloty-drugie"
+    items = samorzad.parse_list((FX / "gov_list.html").read_text(), base)
+    assert len(items) == 4
+    assert items[3] == (base + "/Zapytanie-ofertowe-nr-zsk42026", "Zapytanie ofertowe nr ZSK.4.2026")
+    kinds = [classify_title(t) for _, t in items]
+    assert kinds == ["wynik", "nowe", "wynik", "nowe"]
+
+
+def test_bip_card():
+    c = parse_card((FX / "bip_card.html").read_text())
+    assert c["bip"] == "http://www.bip.barcin.pl"
+    assert c["nip"] == "5621772523"
+    assert c["wojewodztwo"] == "Kujawsko-pomorskie"
+    assert c["powiat"] == "żniński"
+
+
+def test_govpl_detect():
+    assert samorzad.is_govpl("https://samorzad.gov.pl/web/gmina-jaslo")
+    assert samorzad.is_govpl("https://www.gov.pl/web/nadlesnictwo-rokita")
+    assert not samorzad.is_govpl("http://kalety.bip.gov.pl")
+    assert samorzad.unit_base("https://samorzad.gov.pl/web/gmina-jaslo/zamowienia") == "https://samorzad.gov.pl/web/gmina-jaslo"
+
+
+def test_classify():
+    assert classify_title("Unieważnienie postępowania na dostawę mebli") == "wynik"
+    assert classify_title("Informacja z otwarcia ofert") == "wynik"
+    assert classify_title("Sprostowanie ogłoszenia") == "zmiana"
+    assert classify_title("Zapytanie ofertowe na dostawę sof do przedszkola") == "nowe"
+
+
+def test_store_and_digest():
+    with tempfile.TemporaryDirectory() as d:
+        s = Store(d)
+        rec = {"id": "pz:1", "source": "platformazakupowa", "kind": "nowe", "title": "Meble",
+               "url": "https://x/1", "deadline": "2999-01-01T10:00:00"}
+        assert s.upsert(rec) is True
+        assert s.upsert(rec) is False
+        s.upsert({**rec, "id": "pz:2", "kind": "wynik"})
+        s.flush()
+        files = list((Path(d) / "notices").glob("*.jsonl"))
+        assert len(files) == 1 and len(files[0].read_text().splitlines()) == 2
+        s2 = Store(d)
+        assert s2.has("pz:1") and not s2.new_ids
+        p = digest.write(s)
+        txt = Path(p).read_text()
+        assert "Razem: **1**" in txt and "Meble" in txt
