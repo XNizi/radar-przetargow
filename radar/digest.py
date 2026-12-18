@@ -3,6 +3,7 @@ from datetime import date, datetime
 
 SOURCE_NAMES = {
     "bzp": "Biuletyn Zamówień Publicznych",
+    "ted": "TED (przetargi unijne)",
     "ezamowienia": "Platforma e-Zamówienia",
     "bk": "Baza Konkurencyjności",
     "platformazakupowa": "platformazakupowa.pl",

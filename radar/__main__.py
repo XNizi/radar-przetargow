@@ -10,10 +10,10 @@ import time
 import traceback
 
 from . import buyers, digest, registry
-from .sources import bk, bzp, ezamowienia, platformazakupowa, samorzad
+from .sources import bk, bzp, ezamowienia, platformazakupowa, samorzad, ted
 from .store import Store
 
-ALL = ["bzp", "ezamowienia", "bk", "platformazakupowa", "bip-govpl"]
+ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "bip-govpl"]
 
 
 def log(msg):
@@ -30,6 +30,8 @@ def cmd_collect(args):
         try:
             if name == "bzp":
                 n = bzp.collect(store, days_back=args.days, log=log)
+            elif name == "ted":
+                n = ted.collect(store, days_back=args.days + 1, log=log)
             elif name == "ezamowienia":
                 n = ezamowienia.collect(store, log=log)
             elif name == "bk":

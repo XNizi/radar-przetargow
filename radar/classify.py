@@ -44,4 +44,10 @@ BZP_KIND = {
     "ContractPerformingNotice": "inne",
     "AgreementUpdateNotice": "inne",
     "TenderPlanNotice": "inne",
+    "ConcessionNotice": "nowe",
+    "NoticeUpdateConcession": "zmiana",
+    "ConcessionIntentionAgreementNotice": "inne",
+    "ConcessionAgreementNotice": "wynik",
+    "ConcessionUpdateAgreementNotice": "inne",
+    "CircumstancesFulfillmentNotice": "inne",
 }

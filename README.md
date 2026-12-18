@@ -11,6 +11,7 @@ Dane trafiają do prywatnego repo `XNizi/radar-przetargow-dane`.
 | Źródło | Co daje | Jak |
 |---|---|---|
 | Biuletyn Zamówień Publicznych | ogłoszenia o zamówieniu, ogłoszenia poza Pzp (`SmallContractNotice`), zmiany, wyniki | publiczne API e-Zamówień |
+| TED | przetargi unijne zamawiających z Polski / z realizacją w Polsce (ogłoszenia, zmiany, wyniki) | publiczne API TED |
 | Platforma e-Zamówienia | postępowania prowadzone na platformie, także bez ogłoszenia w BZP | publiczne API wyszukiwarki |
 | Baza Konkurencyjności | zapytania ofertowe z projektów unijnych | publiczne API |
 | platformazakupowa.pl | trwające postępowania tysięcy zamawiających | lista `/all` |

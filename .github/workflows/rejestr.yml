@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: dane
+  group: dane-rejestr
   cancel-in-progress: false
 
 jobs:
@@ -42,5 +42,4 @@ jobs:
           git add -A
           if git diff --cached --quiet; then echo "brak zmian"; exit 0; fi
           git commit -m "Rejestr $(date -u +%F)"
-          git pull --rebase
-          git push
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 10; done

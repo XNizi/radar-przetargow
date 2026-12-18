@@ -96,3 +96,15 @@ def test_bzp_buyer_body():
     assert b["activity"] == "Edukacja"
     assert system_of(host_of(b["platform"])) == "ezamawiajacy.pl (Marketplanet)"
     assert system_of(host_of("https://samorzad.gov.pl/web/gmina-jaslo")) == "BIP gov.pl"
+
+
+def test_ted_record():
+    from radar.sources.ted import _record
+    r = _record({"publication-number": "874993-2026", "form-type": "competition",
+                 "notice-title": {"pol": "Polska – Meble – Dostawa mebli do przedszkola", "eng": "x"},
+                 "buyer-name": {"pol": ["Gmina X"]},
+                 "deadline-receipt-tender-date-lot": ["2026-12-30+01:00"],
+                 "place-of-performance": ["PL213", "POL"], "classification-cpv": ["39160000", "39160000"]})
+    assert r["kind"] == "nowe" and r["title"] == "Dostawa mebli do przedszkola"
+    assert r["buyer"] == "Gmina X" and r["deadline"] == "2026-12-30" and r["province"] == "PL21"
+    assert r["cpv"] == "39160000"

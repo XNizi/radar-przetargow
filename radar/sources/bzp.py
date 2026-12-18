@@ -12,18 +12,30 @@ API = "https://ezamowienia.gov.pl/mo-board/api/v1/notice"
 NOTICE_URL = "https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/id/{}"
 TENDER_URL = "https://ezamowienia.gov.pl/mp-client/search/list/{}"
 
-# zbieramy też wyniki i zmiany - przydadzą się do historii i analizy cen
+# wszystkie krajowe typy ogłoszeń BZP (słownik: /mo-board/api/v1/glossary?glossaryType=noticeType)
 NOTICE_TYPES = [
-    "ContractNotice",
-    "SmallContractNotice",
-    "NoticeUpdateNotice",
-    "TenderResultNotice",
+    "ContractNotice",              # ogłoszenie o zamówieniu
+    "SmallContractNotice",         # zamówienie bez obowiązku stosowania Pzp
+    "CompetitionNotice",           # konkurs
+    "ConcessionNotice",            # koncesja
+    "NoticeUpdateNotice",          # zmiana ogłoszenia
+    "NoticeUpdateConcession",
+    "TenderResultNotice",          # wynik postępowania
+    "CompetitionResultNotice",
+    "AgreementIntentionNotice",    # zamiar zawarcia umowy (np. wolna ręka)
+    "ConcessionIntentionAgreementNotice",
+    "ConcessionAgreementNotice",
+    "AgreementUpdateNotice",       # zmiana umowy
+    "ConcessionUpdateAgreementNotice",
+    "ContractPerformingNotice",    # wykonanie umowy
+    "CircumstancesFulfillmentNotice",
+    "TenderPlanNotice",            # plan postępowań
 ]
 
 
 def _day_notices(notice_type: str, day: str):
     after = ""
-    for _ in range(200):  # bezpiecznik: max 20 000 rekordów dziennie na typ
+    for _ in range(500):  # bezpiecznik: max 50 000 rekordów dziennie na typ
         params = {
             "NoticeType": notice_type,
             "PublicationDateFrom": day,
@@ -39,6 +51,7 @@ def _day_notices(notice_type: str, day: str):
         if len(batch) < 100:
             return
         after = batch[-1]["objectId"]
+    raise RuntimeError(f"BZP {notice_type} {day}: przekroczony bezpiecznik stron")
 
 
 def _record(n: dict) -> dict:
