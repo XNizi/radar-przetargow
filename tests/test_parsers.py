@@ -165,3 +165,11 @@ def test_store_legacy_migration():
         assert not (Path(d) / "notices" / "2026-12.jsonl").exists()
         assert (Path(d) / "notices" / "2026" / "12" / "18.jsonl.gz").exists()
         assert Store(d).has("pz:9")
+
+
+def test_find_bip_link():
+    from bs4 import BeautifulSoup
+    from radar.sources.generic import find_bip_link
+    html = ('<a href="/o-nas">O szkole</a><a href="https://sp1-bobrowniki.biposwiata.pl/">'
+            '<img alt="Biuletyn Informacji Publicznej" src="bip.png"></a>')
+    assert find_bip_link(BeautifulSoup(html, "lxml"), "https://sp1.bobrowniki.pl/") == "https://sp1-bobrowniki.biposwiata.pl/"

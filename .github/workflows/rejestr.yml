@@ -30,8 +30,11 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Szkoły i przedszkola (RSPO)
+        run: python -m radar rspo --data dane --states 12
+
       - name: Buduj rejestr
-        run: python -m radar registry --data dane --minutes 300
+        run: python -m radar registry --data dane --minutes 280
 
       - name: Zapisz dane
         if: always()

@@ -62,8 +62,23 @@ def _links(soup, base_url: str):
         yield url, text
 
 
-def find_sections(bip_url: str) -> tuple[list[str], set[str]]:
-    """Zwraca (działy z zamówieniami, linki menu ze strony głównej)."""
+_BIP_LINK = re.compile(r"\bBIP\b|biuletyn informacji publicznej", re.I)
+
+
+def find_bip_link(soup, page_url: str) -> str | None:
+    """Na zwykłej stronie (np. szkoły) szuka linku do jej BIP-u - zwykle na innym hoście."""
+    for a in soup.find_all("a", href=True):
+        text = " ".join(a.get_text(" ").split()) + " " + (a.get("title") or "") + " " + \
+            " ".join(img.get("alt", "") for img in a.find_all("img"))
+        href = urljoin(page_url, a["href"].strip())
+        if href.startswith("http") and (_BIP_LINK.search(text) or re.search(r"(^|[./])bip[.\-]|/bip(/|$)", href, re.I)):
+            if _norm(href) != _norm(page_url):
+                return href
+    return None
+
+
+def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], str]:
+    """Zwraca (działy z zamówieniami, linki menu, adres strony, na której je znaleziono)."""
     html, final = get(bip_url, delay=1.0, with_url=True, timeout=30)
     soup = BeautifulSoup(html, "lxml")
     nav = {_norm(u) for u, _ in _links(soup, final)}
@@ -73,6 +88,11 @@ def find_sections(bip_url: str) -> tuple[list[str], set[str]]:
             n = _norm(u)
             if n not in first and n != _norm(final):
                 first.append(n)
+    if not first and _depth == 0:
+        # strona bez działu zamówień - może to zwykła strona szkoły z linkiem do BIP-u
+        bip = find_bip_link(soup, final)
+        if bip:
+            return find_sections(bip, _depth=1)
     sections = list(first[:6])
     # jeden poziom niżej: np. "Zamówienia publiczne" -> "Zamówienia do 170 000 zł"
     for s in first[:4]:
@@ -85,7 +105,7 @@ def find_sections(bip_url: str) -> tuple[list[str], set[str]]:
             if (t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t)
                     and n not in sections and n not in nav and not SKIP_EXT.search(u)):
                 sections.append(n)
-    return sections[:10], nav
+    return sections[:10], nav, final
 
 
 def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
@@ -133,12 +153,12 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
     recs = []
     age = (now - datetime.fromisoformat(entry["found"])).days if entry.get("found") else 999
     if age >= rediscover_days:
-        sections, nav = find_sections(u["bip"])
-        entry = {"found": now.isoformat()[:19], "sections": sections,
+        sections, nav, base = find_sections(u["bip"])
+        entry = {"found": now.isoformat()[:19], "sections": sections, "base": base,
                  "seen_sections": entry.get("seen_sections", [])}
     elif entry.get("sections"):
         # menu strony liczymy na bieżąco (nie trzymamy go w stanie - byłoby za duże)
-        html, final = get(u["bip"], delay=1.0, with_url=True, timeout=30)
+        html, final = get(entry.get("base") or u["bip"], delay=1.0, with_url=True, timeout=30)
         nav = {_norm(x) for x, _ in _links(BeautifulSoup(html, "lxml"), final)}
     else:
         nav = set()

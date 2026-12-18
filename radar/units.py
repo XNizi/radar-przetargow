@@ -45,4 +45,22 @@ def all_units(store) -> list[dict]:
             seen.add(key)
             out.append({"id": f"b{b['key']}", "name": b.get("name"), "nip": b["key"],
                         "bip": url, "wojewodztwo": b.get("province"), "gmina": b.get("city")})
+    # szkoły, przedszkola, poradnie z RSPO (tylko publiczne i z adresem www)
+    p = store.root / "registry" / "rspo.jsonl"
+    if p.exists():
+        for line in p.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            if r.get("liquidated") or not r.get("public") or not r.get("www"):
+                continue
+            url = r["www"] if "://" in r["www"] else "https://" + r["www"]
+            h = _host(url)
+            key = (h, urlparse(url).path.rstrip("/"))
+            if not h or key in seen:
+                continue
+            seen.add(key)
+            out.append({"id": f"s{r['rspo']}", "name": r.get("name"), "nip": r.get("regon"),
+                        "bip": url, "wojewodztwo": r.get("wojewodztwo"), "gmina": r.get("city"),
+                        "kind": "oswiata"})
     return out

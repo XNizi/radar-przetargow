@@ -9,7 +9,7 @@ import sys
 import time
 import traceback
 
-from . import buyers, digest, registry
+from . import buyers, digest, registry, rspo
 from .sources import bk, bzp, ezamowienia, generic, platformazakupowa, samorzad, ssdip, ted
 from .units import all_units
 from .store import Store
@@ -73,6 +73,13 @@ def cmd_buyers(args):
     return 0
 
 
+def cmd_rspo(args):
+    store = Store(args.data)
+    n = rspo.collect(store, state_ids=[int(x) for x in args.states.split(",")], log=log)
+    log(f"RSPO: razem {n} placówek")
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="radar")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -89,8 +96,11 @@ def main(argv=None):
     b.add_argument("--data", required=True)
     b.add_argument("--minutes", type=float, default=60)
     b.add_argument("--days-back", type=int, default=365)
+    rs = sub.add_parser("rspo")
+    rs.add_argument("--data", required=True)
+    rs.add_argument("--states", default="12", help="id województw RSPO, 12 = śląskie")
     args = p.parse_args(argv)
-    return {"collect": cmd_collect, "registry": cmd_registry, "buyers": cmd_buyers}[args.cmd](args)
+    return {"collect": cmd_collect, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo}[args.cmd](args)
 
 
 if __name__ == "__main__":
