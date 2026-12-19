@@ -216,6 +216,15 @@ def cmd_spis(args):
     return 0
 
 
+def cmd_cru(args):
+    from . import cru
+    store = Store(args.data)
+    if not args.tylko_test:
+        cru.collect(store, log=log)
+    cru.test(store, log=log, start=args.start)
+    return 0
+
+
 def cmd_obsluga(args):
     store = Store(args.data)
     cuw.build(store, log=log, budget_min=args.minutes)
@@ -257,11 +266,15 @@ def main(argv=None):
     kp.add_argument("--data", required=True)
     sp = sub.add_parser("spis")
     sp.add_argument("--data", required=True)
+    cr = sub.add_parser("cru", help="rejestr umów + test pokrycia")
+    cr.add_argument("--data", required=True)
+    cr.add_argument("--start", help="od kiedy radar zbiera (RRRR-MM-DD)")
+    cr.add_argument("--tylko-test", action="store_true")
     ob = sub.add_parser("obsluga")
     ob.add_argument("--data", required=True)
     ob.add_argument("--minutes", type=float, default=150)
     args = p.parse_args(argv)
-    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga, "spis": cmd_spis, "kpp": cmd_kpp, "dedupe": cmd_dedupe}[args.cmd](args)
+    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga, "spis": cmd_spis, "kpp": cmd_kpp, "dedupe": cmd_dedupe, "cru": cmd_cru}[args.cmd](args)
 
 
 if __name__ == "__main__":
