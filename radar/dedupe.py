@@ -32,10 +32,24 @@ class _DSU:
     def __init__(self):
         self.p = {}
         self.deadlines: dict[str, set] = {}
+        self.numbers: dict[str, set] = {}   # zbiory liczb z tytułów (numery spraw, lata, części)
+        self.years: dict[str, set] = {}     # lata terminu/publikacji członków grupy
 
     def compatible(self, a, b) -> bool:
-        da, db = self.deadlines.get(self.find(a), set()), self.deadlines.get(self.find(b), set())
-        return not (da and db and da != db)
+        ra, rb = self.find(a), self.find(b)
+        da, db = self.deadlines.get(ra, set()), self.deadlines.get(rb, set())
+        if da and db and da != db:
+            return False
+        na, nb = self.numbers.get(ra, set()), self.numbers.get(rb, set())
+        if na and nb and na != nb:
+            return False  # np. BIP "20/2026" i BIP "22/2026" nie mogą trafić do jednej grupy przez wspólny BZP
+        # tytuł z rokiem 2024 nie może dołączyć do przetargu z terminem/publikacją w 2026
+        ya, yb = self.years.get(ra, set()), self.years.get(rb, set())
+        ta = {int(y) for n in na for y in n if y.isdigit() and len(y) == 4 and y.startswith("20")}
+        tb = {int(y) for n in nb for y in n if y.isdigit() and len(y) == 4 and y.startswith("20")}
+        if (ta and yb and max(ta) < min(yb)) or (tb and ya and max(tb) < min(ya)):
+            return False
+        return True
 
     def find(self, x):
         self.p.setdefault(x, x)
@@ -49,6 +63,8 @@ class _DSU:
         if ra != rb:
             self.p[rb] = ra
             self.deadlines[ra] = self.deadlines.get(ra, set()) | self.deadlines.pop(rb, set())
+            self.numbers[ra] = self.numbers.get(ra, set()) | self.numbers.pop(rb, set())
+            self.years[ra] = self.years.get(ra, set()) | self.years.pop(rb, set())
 
 
 def _bzp_no(r: dict) -> str | None:
@@ -73,7 +89,8 @@ def _ocds(r: dict) -> str | None:
 _NOT_PURCHASE = re.compile(r"sprzeda[żz]y? (nieruchomo|dzia[łl]k|lokal|samochod|pojazd|sk[łl]adnik|drewna|mienia)|"
                            r"przetarg\w* (ustn|na sprzeda[żz]|na dzier[żz]aw|na najem)|dzier[żz]aw|zbyci[ae]|licytac|"
                            r"oddani[ae] w (najem|u[żz]yczenie)|najem (lokal|nieruchomo|pomieszcz|grunt|powierzchni|dzia[łl]k)|"
-                           r"na najem (lokal|pomieszcz|powierzchni)", re.I)
+                           r"na najem (lokal|pomieszcz|powierzchni)|przetarg\w* pisemn\w*.{0,40}na sprzeda[żz]|"
+                           r"na najem,? na okres|w trybie bezprzetargowym|sprzeda[żz]y? .{0,40}(mienia|majątku)", re.I)
 _YEAR = re.compile(r"\b(20[12]\d)\b")
 
 
@@ -160,6 +177,12 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
         dsu.find(r["id"])
         if r.get("deadline"):
             dsu.deadlines[r["id"]] = {r["deadline"][:10]}
+        nums = _numbers(r.get("title"))
+        if nums:
+            dsu.numbers[r["id"]] = {nums}
+        yrs = {int(v[:4]) for v in (r.get("deadline"), r.get("published")) if v and re.match(r"20\d\d-", v)}
+        if yrs:
+            dsu.years[r["id"]] = yrs
 
     # 1-2. twarde klucze
     keyed: dict[str, list[str]] = defaultdict(list)
@@ -180,7 +203,7 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
         if r["source"] != "bzp":
             continue
         eid = expected_id((r.get("ext") or {}).get("platform_url") or "", r)
-        if eid and eid in by_id and dsu.find(eid) != dsu.find(r["id"]):
+        if eid and eid in by_id and dsu.find(eid) != dsu.find(r["id"]) and dsu.compatible(eid, r["id"]):
             dsu.union(r["id"], eid)
             linked += 1
 
