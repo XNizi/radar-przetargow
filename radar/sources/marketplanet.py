@@ -30,6 +30,8 @@ def tenant(url: str) -> tuple[str, str | None] | None:
         return None
     p = urlparse(url if "://" in url else "https://" + url)
     h = (p.hostname or "").lower()
+    if h.startswith("www."):
+        h = h[4:]  # www.muzeumwarszawy.ezamawiajacy.pl -> muzeumwarszawy.ezamawiajacy.pl
     if not h.endswith(".ezamawiajacy.pl"):
         return None
     m = _PN.search(p.path + "/")

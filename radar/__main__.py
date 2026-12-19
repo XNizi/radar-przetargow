@@ -61,7 +61,7 @@ def cmd_collect(args):
             elif name == "bip-govpl":
                 n = samorzad.collect(store, all_units(store, args.region), log=log, budget_min=args.bip_minutes)
             elif name == "ezamawiajacy":
-                n = marketplanet.collect(store, _platforms(store), log=log, budget_min=45)
+                n = marketplanet.collect(store, _platforms(store), log=log, budget_min=args.mp_minutes)
             elif name == "sidas":
                 n = sidas.collect(store, log=log)
             elif name == "finn":
@@ -224,6 +224,7 @@ def main(argv=None):
     c.add_argument("--region", help="tylko jednostki z województwa, np. śląskie")
     c.add_argument("--www-minutes", type=float, default=150)
     c.add_argument("--workers", type=int, default=8, help="wątki obserwatora stron")
+    c.add_argument("--mp-minutes", type=float, default=45, help="budżet czasu dla ezamawiajacy")
     c.add_argument("--shard", help="część stron do sprawdzenia, np. 0/6")
     c.add_argument("--export", help="katalog na wynik do scalenia (przebiegi równoległe)")
     cv = sub.add_parser("coverage")

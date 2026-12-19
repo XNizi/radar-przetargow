@@ -1,6 +1,6 @@
 name: Zbieranie ogłoszeń (codziennie)
 
-# Strony BIP sprawdza 19 równoległych zadań (limit GitHuba: 20 zadań naraz, 20. to "zrodla") (każde swoją część hostów, każdy serwer
+# Strony BIP: 18 równoległych zadań (limit GitHuba: 20 naraz; pozostałe 2 to "zrodla" i "ezamawiajacy") (każde swoją część hostów, każdy serwer
 # dalej dostaje zapytania po kolei z przerwą). Reszta źródeł idzie w zadaniu "zrodla".
 # Na końcu zadanie "zapis" scala wszystko i robi jeden commit do repo z danymi.
 
@@ -58,7 +58,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Zbieraj (bez stron BIP)
         run: |
-          SRC=$(python -c "import os; from radar.__main__ import ALL; o=os.environ.get('ONLY') or ','.join(ALL); print(','.join(x for x in o.split(',') if x and x!='bip-www'))")
+          SRC=$(python -c "import os; from radar.__main__ import ALL; o=os.environ.get('ONLY') or ','.join(ALL); print(','.join(x for x in o.split(',') if x and x not in ('bip-www','ezamawiajacy')))")
           if [ -z "$SRC" ]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
           python -m radar collect --data dane --only "$SRC" --days ${BZP_DAYS:-2} --bip-minutes 45 ${REGION:+--region $REGION} --export wynik
       - uses: actions/upload-artifact@v4
@@ -68,13 +68,40 @@ jobs:
           path: wynik
           retention-days: 3
 
+  ezamawiajacy:
+    # ok. 1000 zamawiających na jednym serwerze - pytamy po kolei, więc osobne zadanie z dłuższym czasem
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: XNizi/radar-przetargow-dane
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: dane
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: ezamawiajacy
+        run: |
+          if [ -n "$ONLY" ] && [[ ",$ONLY," != *",ezamawiajacy,"* ]]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
+          python -m radar collect --data dane --only ezamawiajacy --mp-minutes 170 --export wynik
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wynik-ezamawiajacy
+          path: wynik
+          retention-days: 3
+
   strony:
     runs-on: ubuntu-latest
     timeout-minutes: 260
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -90,7 +117,7 @@ jobs:
       - name: Strony BIP, część ${{ matrix.part }}
         run: |
           if [ -n "$ONLY" ] && [[ ",$ONLY," != *",bip-www,"* ]]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
-          python -m radar collect --data dane --only bip-www --shard ${{ matrix.part }}/19 --workers 24 \
+          python -m radar collect --data dane --only bip-www --shard ${{ matrix.part }}/18 --workers 24 \
             --www-minutes ${WWW:-200} ${REGION:+--region $REGION} --export wynik
       - uses: actions/upload-artifact@v4
         if: always()
@@ -100,7 +127,7 @@ jobs:
           retention-days: 3
 
   zapis:
-    needs: [zrodla, strony]
+    needs: [zrodla, ezamawiajacy, strony]
     if: always()
     runs-on: ubuntu-latest
     permissions:
