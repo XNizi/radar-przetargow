@@ -42,6 +42,12 @@ def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
         _wait(host, delay)
         try:
             r = _session.get(url, params=params, timeout=timeout)
+            if r.status_code in (404, 410):
+                # strony nie ma - ponawianie nic nie da
+                raise RuntimeError(f"GET {url} nie powiódł się: HTTP {r.status_code}")
+            if r.status_code == 403 and attempt >= 1:
+                # odmowa dostępu: jedna ponowna próba, potem odpuszczamy (nie dobijamy się)
+                raise RuntimeError(f"GET {url} nie powiódł się: HTTP 403")
             if r.status_code in (429, 403, 502, 503, 504):
                 err = f"HTTP {r.status_code}"
                 time.sleep(min(60, 5 * (attempt + 1) ** 2))
@@ -51,10 +57,34 @@ def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
                 return r.json()
             r.encoding = r.encoding or r.apparent_encoding
             return (r.text, r.url) if with_url else r.text
+        except RuntimeError:
+            raise
         except (requests.RequestException, ValueError) as e:
-            err = str(e)
+            err = _short_error(e)
+            if _permanent(e):
+                break  # brak domeny / zły certyfikat - ponawianie nic nie da
             time.sleep(3 * (attempt + 1))
     raise RuntimeError(f"GET {url} nie powiódł się: {err}")
+
+
+def _permanent(e: Exception) -> bool:
+    t = repr(e)
+    return any(k in t for k in ("NameResolutionError", "Name or service not known", "nodename nor servname",
+                                "SSLError", "CERTIFICATE_VERIFY_FAILED", "InvalidURL", "InvalidSchema",
+                                "MissingSchema", "LocationParseError"))
+
+
+def _short_error(e: Exception) -> str:
+    """Krótki opis błędu z prawdziwą przyczyną (requests chowa ją na końcu długiego komunikatu)."""
+    t = str(e)
+    for k, label in (("NameResolutionError", "DNS: domena nie istnieje"), ("SSLError", "SSL: błąd certyfikatu"),
+                     ("CERTIFICATE_VERIFY_FAILED", "SSL: błąd certyfikatu"),
+                     ("ConnectTimeout", "timeout połączenia"), ("ReadTimeout", "timeout odczytu"),
+                     ("Connection refused", "połączenie odrzucone"), ("RemoteDisconnected", "serwer zerwał połączenie"),
+                     ("ConnectionResetError", "połączenie zresetowane"), ("TooManyRedirects", "pętla przekierowań")):
+        if k in t or k in repr(e):
+            return label
+    return t[-200:]
 
 
 def get_json(url: str, **kw):

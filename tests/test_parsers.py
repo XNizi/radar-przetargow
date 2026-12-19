@@ -237,3 +237,24 @@ def test_shard_split():
     hosts = [f"sp{i}.example.pl" for i in range(200)]
     parts = [[h for h in hosts if zlib.crc32(h.encode()) % 6 == i] for i in range(6)]
     assert sum(map(len, parts)) == 200 and all(parts)
+
+
+def test_generic_sections_and_urls():
+    from radar.sources.generic import SECTION, NOT_SECTION, SECTION_HREF, BAD_BIP_LINK, clean_url
+    ok = ["Przetargi i ogłoszenia", "Ogłoszenia o przetargach", "Zapytania cenowe", "Konkurs ofert",
+          "Postępowania poniżej 130 tys.", "Informacje o zamówieniach", "Zamówienia publiczne - ogłoszenia i wyniki"]
+    for t in ok:
+        assert SECTION.search(t) and not NOT_SECTION.search(t), t
+    for t in ["Przetargi na sprzedaż nieruchomości", "Dzierżawa gruntów - przetarg", "Plan zamówień publicznych"]:
+        assert NOT_SECTION.search(t), t
+    assert SECTION_HREF.search("/zamowienia-publiczne?") and not SECTION_HREF.search("/aktualnosci?")
+    assert BAD_BIP_LINK.search("https://www.gov.pl/web/bip") and not BAD_BIP_LINK.search("https://bip.x.pl/")
+    assert clean_url("http:// https://gopsjelesnia.naszops.pl/bip") == "https://gopsjelesnia.naszops.pl/bip"
+    assert clean_url("https://p12.eduportal. bielsko.pl") == "https://p12.eduportal.bielsko.pl"
+    assert clean_url("bip.gmina.pl") == "https://bip.gmina.pl"
+
+
+def test_http_short_error():
+    from radar.http import _permanent, _short_error
+    e = Exception("HTTPSConnectionPool(host='x', port=443): Max retries exceeded (Caused by NameResolutionError(...))")
+    assert _permanent(e) and _short_error(e).startswith("DNS")

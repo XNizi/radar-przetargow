@@ -39,11 +39,19 @@ from ..http import get
 SECTION = re.compile(
     r"zam[óo]wieni[ae] publiczn|zam[óo]wieni[ae] (do|poniżej|powyżej|o warto)|zapytani[ae] ofertow|"
     r"^przetargi$|przetargi i zam|og[łl]oszeni[ae] o zam[óo]wieni|zam[óo]wieni[ae] bagateln|"
-    r"zam[óo]wieni[ae]( |$)|rozeznani[ae] rynku|postępowani[ae] o udzieleni|zaproszeni[ae] do składania",
+    r"zam[óo]wieni[ae]( |$)|rozeznani[ae] rynku|postępowani[ae] o udzieleni|zaproszeni[ae] do składania|"
+    r"przetarg|zapytani[ae] cenow|konkurs\w* ofert|post[ęe]powani[ae] (przetargow|poniżej|do \d)|"
+    r"zam[óo]wieni(a|ach)\b|informacj[ae] o zam[óo]wieni",
     re.I,
 )
 NOT_SECTION = re.compile(r"nieruchomo|plan (zam|postęp)|regulamin|sprawozdan|rejestr umów|"
-                         r"interpelac|pracy|nabor|nabór|archiw|instrukc|poradnik|rodo|jak złożyć", re.I)
+                         r"interpelac|pracy|nabor|nabór|archiw|instrukc|poradnik|rodo|jak złożyć|"
+                         r"sprzeda[żz]|dzier[żz]aw|najem|najmu", re.I)
+# menu z samymi obrazkami: rozpoznajemy dział po adresie
+SECTION_HREF = re.compile(r"/[^?#]*(zamowieni|przetarg|zapytani)[^/?#]*/?($|\?)", re.I)
+# linki "BIP", które nie prowadzą do BIP-u jednostki
+BAD_BIP_LINK = re.compile(r"gov\.pl/web/bip|google\.|facebook\.|archive\.org|youtube\.|\.pdf($|\?)|"
+                          r"/kontakt|mapa-strony|deklaracja|dostepnosc", re.I)
 DATE = re.compile(r"\b(\d{1,2})[.\-/](\d{1,2})[.\-/](20\d{2})\b|\b(20\d{2})-(\d{2})-(\d{2})\b")
 SKIP_EXT = re.compile(r"\.(pdf|docx?|xlsx?|odt|ods|zip|rar|7z|jpg|jpeg|png|xml|xades|sig)$", re.I)
 
@@ -83,15 +91,43 @@ def find_bip_link(soup, page_url: str) -> str | None:
         text = " ".join(a.get_text(" ").split()) + " " + (a.get("title") or "") + " " + \
             " ".join(img.get("alt", "") for img in a.find_all("img"))
         href = urljoin(page_url, a["href"].strip())
+        if BAD_BIP_LINK.search(href):
+            continue
         if href.startswith("http") and (_BIP_LINK.search(text) or re.search(r"(^|[./])bip[.\-]|/bip(/|$)", href, re.I)):
             if _norm(href) != _norm(page_url):
                 return href
     return None
 
 
+def _get_page(url: str):
+    """Pobiera stronę; gdy adres z www. nie działa (częste na edupage, szkolnastrona), próbuje bez www."""
+    try:
+        return get(url, delay=1.0, with_url=True, timeout=30)
+    except RuntimeError:
+        p = urlparse(url)
+        if not (p.hostname or "").startswith("www."):
+            raise
+        return get(url.replace("://www.", "://", 1), delay=1.0, with_url=True, timeout=30)
+
+
+def clean_url(u: str) -> str | None:
+    """Naprawia popsute adresy z rejestrów, np. 'http:// https://x.pl/bip' albo 'https://p12.eduportal. bielsko.pl'."""
+    u = (u or "").strip()
+    if not u:
+        return None
+    m = re.findall(r"https?://\S+", u)
+    if len(m) > 1:
+        u = m[-1]
+    u = re.sub(r"\s+", "", u)
+    u = re.sub(r"^(https?://)+", lambda mm: mm.group(0)[: mm.group(0).index("//") + 2], u)
+    if "://" not in u:
+        u = "https://" + u
+    return u if urlparse(u).hostname else None
+
+
 def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], str]:
     """Zwraca (działy z zamówieniami, linki menu, adres strony, na której je znaleziono)."""
-    html, final = get(bip_url, delay=1.0, with_url=True, timeout=30)
+    html, final = _get_page(bip_url)
     soup = BeautifulSoup(html, "lxml")
     nav = {_norm(u) for u, _ in _links(soup, final)}
     first = []
@@ -100,6 +136,13 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
             n = _norm(u)
             if n not in first and n != _norm(final):
                 first.append(n)
+    if not first:
+        for u, t in _links(soup, final):
+            if SECTION_HREF.search(urlparse(u).path + "?") and not NOT_SECTION.search(t or "") \
+                    and not NOT_SECTION.search(urlparse(u).path) and not SKIP_EXT.search(u):
+                n = _norm(u)
+                if n not in first and n != _norm(final):
+                    first.append(n)
     if not first and _depth == 0:
         # strona bez działu zamówień - może to zwykła strona szkoły z linkiem do BIP-u
         bip = find_bip_link(soup, final)
@@ -170,8 +213,16 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
                  "seen_sections": entry.get("seen_sections", [])}
     elif entry.get("sections"):
         # menu strony liczymy na bieżąco (nie trzymamy go w stanie - byłoby za duże)
-        html, final = get(entry.get("base") or u["bip"], delay=1.0, with_url=True, timeout=30)
-        nav = {_norm(x) for x, _ in _links(BeautifulSoup(html, "lxml"), final)}
+        try:
+            html, final = _get_page(entry.get("base") or u["bip"])
+            nav = {_norm(x) for x, _ in _links(BeautifulSoup(html, "lxml"), final)}
+        except RuntimeError as e:
+            if "HTTP 404" not in str(e) and "HTTP 410" not in str(e):
+                raise
+            # strona się przeniosła - szukamy działów od nowa od adresu z rejestru
+            sections, nav, base = find_sections(u["bip"])
+            entry = {"found": now.isoformat()[:19], "sections": sections, "base": base,
+                     "seen_sections": entry.get("seen_sections", [])}
     else:
         nav = set()
     seen_sections = set(entry.get("seen_sections", []))
@@ -215,10 +266,10 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
     now = datetime.now(timezone.utc)
     todo, hosts = [], set()
     for u in units:
-        b = u.get("bip")
+        b = clean_url(u.get("bip"))
         if not b:
             continue
-        h = _host(b if "://" in b else "https://" + b)
+        h = _host(b)
         if not h or OWN_SOURCES.search(h) or h.endswith(".bip.gov.pl") or h in hosts:
             continue
         hosts.add(h)  # jedna jednostka na host - działy znajdziemy z jej strony
@@ -244,7 +295,7 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
             return u, entry, recs, None
         except Exception as e:  # noqa: BLE001 - jedna strona nie może zatrzymać reszty
             e2 = dict(entries.get(key) or {})
-            e2["error"] = str(e)[:160]
+            e2["error"] = str(e)[-220:]
             e2.setdefault("found", now.isoformat()[:19])
             return u, e2, [], str(e)
 
