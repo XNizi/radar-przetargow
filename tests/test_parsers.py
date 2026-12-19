@@ -324,3 +324,17 @@ def test_clean_item_title():
                 "Załącznik nr 6 - Projektowane postanowienia umowy.docx", "Przejdź do mapy serwisu", "Klauzula informacyjna", ""]:
         assert c(bad) is None, bad
     assert c("Dostawa mebli do Przedszkola nr 5") == "Dostawa mebli do Przedszkola nr 5"
+
+
+def test_eb2b_record():
+    from radar.sources.eb2b import record, tenant
+    a = {"id": 542782, "name": "SVA/4620 Termomodernizacja bud. nr 2 \n", "auction_number": "SVA/4620-829/2026",
+         "company_name": "AMW SINEVIA SP. Z O.O.", "region_name": "MAZOWIECKIE", "publication_date": "2026-12-18 19:40:00",
+         "participation_requests_deadline": "2027-01-07 09:00:00", "slug": "sva-4620", "status_name": "Etap składania ofert",
+         "is_open": True}
+    r = record("platforma.eb2b.com.pl", a)
+    assert r["id"] == "eb2b:platforma.eb2b.com.pl:542782" and r["province"] == "mazowieckie"
+    assert r["deadline"] == "2027-01-07T09:00:00" and r["url"].endswith("/open-preview-auction.html/542782/sva-4620")
+    assert tenant("https://ilot.eb2b.com.pl/open-preview-auction.html/3133/x") == "ilot.eb2b.com.pl"
+    from radar.coverage import expected_id
+    assert expected_id("https://ilot.eb2b.com.pl/open-preview-auction.html/3133/x", {}) == "eb2b:ilot.eb2b.com.pl:3133"

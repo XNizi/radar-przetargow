@@ -1,0 +1,93 @@
+"""eB2B (*.eb2b.com.pl) - platforma zakupowa spółek i części jednostek publicznych.
+
+Lista otwartych postępowań (strona /open-auctions.html) pobiera dane z publicznego JSON-a,
+tego samego, który ładuje przeglądarka zwykłego odwiedzającego:
+  GET /auction/auction/list?page=N&start=(N-1)*limit&limit=100
+  -> {"success":true,"total":..,"data":[{id,name,auction_number,company_name,region_name,
+      publication_date,participation_requests_deadline,current_stage_end_time,slug,status_name,is_open,...}]}
+Dane posortowane od najnowszych - idziemy stronami do momentu, aż publikacje są starsze niż okno.
+Część zamawiających ma własną instancję (np. ilot.eb2b.com.pl) z tym samym API - zbieramy też z nich.
+Karta postępowania: /open-preview-auction.html/<id>/<slug>.  robots.txt: brak (404).
+"""
+import json
+import time
+from datetime import date, datetime, timedelta, timezone
+from urllib.parse import urlparse
+
+from ..classify import classify_title
+from ..http import get
+
+MAIN = "platforma.eb2b.com.pl"
+
+
+def tenant(url: str) -> str | None:
+    h = (urlparse(url if "://" in (url or "") else "https://" + (url or "")).hostname or "").lower()
+    if not h.endswith(".eb2b.com.pl") or h.startswith("www."):
+        return None
+    return h
+
+
+def _ts(v):
+    return v.replace(" ", "T") if v else None
+
+
+def record(host: str, a: dict) -> dict:
+    title = " ".join((a.get("name") or "").split())
+    url = f"https://{host}/open-preview-auction.html/{a['id']}/{a.get('slug') or ''}".rstrip("/")
+    dl = a.get("participation_requests_deadline") or a.get("current_stage_end_time")
+    return {
+        "id": f"eb2b:{host}:{a['id']}", "source": "eb2b",
+        "kind": classify_title(title), "title": title,
+        "buyer": a.get("company_name"), "buyer_nip": None, "city": None,
+        "province": (a.get("region_name") or "").lower() or None,
+        "published": _ts(a.get("publication_date")), "deadline": _ts(dl),
+        "url": url, "docs_url": url,
+        "ext": {"numer": a.get("auction_number"), "status": a.get("status_name"),
+                "otwarte": a.get("is_open"), "powyzej_progu": a.get("is_value_above_limit")},
+    }
+
+
+def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_pages: int = 40,
+            budget_min: float = 30):
+    t0 = time.time()
+    st = store.state("eb2b")
+    hosts = set(st.get("hosts", [])) | {MAIN}
+    for u, _ in urls:
+        h = tenant(u)
+        if h:
+            hosts.add(h)
+    since = (date.today() - timedelta(days=days)).isoformat()
+    new, errors = 0, {}
+    for h in sorted(hosts):
+        if time.time() - t0 > budget_min * 60:
+            log("  eb2b: koniec budżetu czasu")
+            break
+        try:
+            for page in range(1, max_pages + 1):
+                raw = get(f"https://{h}/auction/auction/list",
+                          params={"page": page, "start": (page - 1) * 100, "limit": 100}, delay=2.0, timeout=60)
+                data = json.loads(raw)
+                rows = data.get("data") or []
+                if not data.get("success") or not rows:
+                    break
+                old = 0
+                for a in rows:
+                    if (a.get("publication_date") or "9")[:10] < since:
+                        old += 1
+                        continue
+                    if a.get("is_test") or a.get("is_hidden"):
+                        continue
+                    if store.upsert(record(h, a)):
+                        new += 1
+                if old == len(rows):
+                    break
+        except (RuntimeError, ValueError) as e:
+            errors[h] = str(e)[-200:]
+    st["hosts"] = sorted(hosts)
+    st["errors"] = errors
+    st["last_run"] = datetime.now(timezone.utc).isoformat()[:19]
+    store.save_state("eb2b", st)
+    log(f"  eb2b: {len(hosts)} instancji, nowych {new}, z błędem {len(errors)}")
+    if errors and len(errors) == len(hosts):
+        raise RuntimeError(f"eb2b: wszystkie instancje z błędem, np. {next(iter(errors.values()))}")
+    return new
