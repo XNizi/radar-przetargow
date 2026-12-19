@@ -36,6 +36,15 @@ def _platforms(store):
                 for k in ("platform", "www"):
                     if b.get(k):
                         out.append((b[k], b))
+    # plus platformy znalezione w linkach na BIP-ach (zamawiający, których nie ma w BZP)
+    for f in (store.root / "state").glob("bip_generic*.json"):
+        try:
+            units = json.loads(f.read_text(encoding="utf-8")).get("units") or {}
+        except ValueError:
+            continue
+        for e in units.values():
+            for u in e.get("platforms") or []:
+                out.append((u, {}))
     return out
 
 

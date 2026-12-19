@@ -389,3 +389,12 @@ def test_dedupe(tmp_path):
                "url": "https://bip.b.pl/2"})
     stats = dedupe.build(st, today=date(2026, 12, 19))
     assert stats["ogloszen"] == 5 and stats["przetargow"] == 3
+
+
+def test_platform_links():
+    from radar.sources import generic
+    generic._tl.plats = set()
+    generic._note('<a href="https://radzymin.ezamawiajacy.pl/pn/radzymin/demand">x</a> '
+                  '<a href="https://platformazakupowa.pl/pn/ug_nowytarg">y</a> <a href="https://google.com">z</a>')
+    assert generic._tl.plats == {"https://radzymin.ezamawiajacy.pl/pn/radzymin/demand",
+                                 "https://platformazakupowa.pl/pn/ug_nowytarg"}

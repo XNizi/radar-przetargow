@@ -100,10 +100,26 @@ def find_bip_link(soup, page_url: str) -> str | None:
     return None
 
 
+# linki z BIP-ów do platform zakupowych - z nich uczymy się, którzy zamawiający są na jakich platformach
+PLATFORM_RX = re.compile(r"https?://(?:[\w-]+\.)+(?:ezamawiajacy\.pl|logintrade\.net|eb2b\.com\.pl|e-zp\.finn\.pl)"
+                         r"(?:/[^\s\"'<>]*)?|https?://platformazakupowa\.pl/pn/[\w-]+", re.I)
+_tl = threading.local()
+
+
+def _note(html: str) -> str:
+    plats = getattr(_tl, "plats", None)
+    if plats is not None and html:
+        for m in PLATFORM_RX.finditer(html):
+            plats.add(m.group(0).split("#")[0][:200])
+    return html
+
+
 def _get_page(url: str):
     """Pobiera stronę; gdy adres z www. nie działa (częste na edupage, szkolnastrona), próbuje bez www."""
     try:
-        return get(url, delay=1.0, with_url=True, timeout=30)
+        html, final = get(url, delay=1.0, with_url=True, timeout=30)
+        _note(html)
+        return html, final
     except RuntimeError as e:
         p = urlparse(url)
         if "SSL" in str(e) and url.startswith("https://"):
@@ -156,7 +172,7 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
     # jeden poziom niżej: np. "Zamówienia publiczne" -> "Zamówienia do 170 000 zł"
     for s in first[:4]:
         try:
-            sub = BeautifulSoup(get(s, delay=1.0, timeout=30), "lxml")
+            sub = BeautifulSoup(_note(get(s, delay=1.0, timeout=30)), "lxml")
         except RuntimeError:
             continue
         for u, t in _links(sub, s):
@@ -243,6 +259,7 @@ def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
 
 
 def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple[dict, list[dict]]:
+    _tl.plats = set()
     recs = []
     age = (now - _ts(entry["found"])).days if entry.get("found") else 999
     if age >= rediscover_days:
@@ -266,7 +283,7 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
     seen_sections = set(entry.get("seen_sections", []))
     items_total = 0
     for s in entry.get("sections", []):
-        items = extract_items(get(s, delay=1.0, timeout=30), s, nav)
+        items = extract_items(_note(get(s, delay=1.0, timeout=30)), s, nav)
         items_total += len(items)
         baseline = s not in seen_sections
         for it in items:
@@ -282,6 +299,8 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
         seen_sections.add(s)
     entry["seen_sections"] = sorted(seen_sections)
     entry["items"] = items_total
+    if _tl.plats:
+        entry["platforms"] = sorted(_tl.plats)[:20]
     entry.pop("error", None)
     return entry, recs
 
