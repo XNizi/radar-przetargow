@@ -7,7 +7,7 @@ SOURCE_NAMES = {
     "ezamowienia": "Platforma e-Zamówienia",
     "bk": "Baza Konkurencyjności",
     "platformazakupowa": "platformazakupowa.pl",
-    "logintrade": "Logintrade", "ezamawiajacy": "ezamawiajacy.pl (Marketplanet)",
+    "logintrade": "Logintrade", "josephine": "ProEbiz (Josephine)", "ezamawiajacy": "ezamawiajacy.pl (Marketplanet)",
     "bip-govpl": "BIP-y na gov.pl",
     "bip-ssdip": "BIP-y na *.bip.gov.pl",
     "bip-www": "Inne BIP-y i strony zamawiających",
