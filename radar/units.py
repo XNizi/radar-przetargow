@@ -5,6 +5,7 @@
   registry/buyers.jsonl - zamawiający z historii BZP (strona www, NIP/REGON)
 """
 import json
+import re
 from urllib.parse import urlparse
 
 
@@ -13,7 +14,10 @@ def _host(u: str | None) -> str | None:
         return None
     if "://" not in u:
         u = "https://" + u
-    h = (urlparse(u).hostname or "").lower()
+    try:
+        h = (urlparse(u.strip()).hostname or "").lower()
+    except ValueError:  # popsuty adres w rejestrze (np. nawiasy kwadratowe)
+        return None
     return h or None
 
 
@@ -88,6 +92,26 @@ def download_spis(store, log=print) -> int:
     return n
 
 
+# typy z Katalogu Podmiotów Publicznych, których nie skanujemy (nie kupują przez własny BIP albo duble)
+KPP_SKIP = re.compile(r"przedstawicielstwa na świecie|urzędy stanu cywilnego|izby |jednostki Krajowej Administracji|"
+                      r"komornik|notariusz|kancelari", re.I)
+
+
+def load_kpp(store) -> list[dict]:
+    p = store.root / "registry" / "kpp.jsonl"
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        r = json.loads(line)
+        if r.get("kategoria") != "PUBLIC" or KPP_SKIP.search(r.get("typ") or ""):
+            continue
+        out.append(r)
+    return out
+
+
 def _all_units(store) -> list[dict]:
     out, seen = [], set()
     # najpierw pełny spis BIP (ma województwo z kodu TERC dla każdego podmiotu)
@@ -99,6 +123,16 @@ def _all_units(store) -> list[dict]:
         seen.add(key)
         out.append({"id": f"x{u['id']}", "name": u["name"], "nip": None, "bip": u["bip"],
                     "wojewodztwo": u["wojewodztwo"], "gmina": u["gmina"]})
+    # Katalog Podmiotów Publicznych (COI): szkoły, przedszkola, OPS, DPS, kultura, sport... z całej Polski
+    for u in load_kpp(store):
+        www = (u["www"] if "://" in u["www"] else "https://" + u["www"]).strip()
+        h = _host(www)
+        key = (h, urlparse(www).path.rstrip("/")) if h else None
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append({"id": f"k{u['id']}", "name": u["name"], "nip": u.get("nip") or u.get("regon"), "bip": www,
+                    "wojewodztwo": u.get("wojewodztwo"), "gmina": u.get("gmina"), "typ": u.get("typ")})
     for u in store.load_registry().values():
         h = _host(u.get("bip"))
         key = (h, urlparse(u.get("bip") or "").path.rstrip("/")) if h else None

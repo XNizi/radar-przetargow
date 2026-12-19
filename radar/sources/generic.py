@@ -12,6 +12,7 @@
 Nie zadziała wszędzie (strony w JS, nietypowe menu) - wtedy jednostka trafia do
 raportu state/bip_generic.json z opisem problemu.
 """
+import json
 import re
 import warnings
 import zlib
@@ -286,10 +287,20 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
     t0 = time.time()
     st = store.state(state_name(shard))
     if not st and shard and shard[1] > 1:
-        # pierwszy przebieg równoległy: przejmujemy to, co już wiemy o stronach z tej części
-        old = store.state("bip_generic").get("units", {})
-        st = {"units": {k: v for k, v in old.items()
-                        if zlib.crc32((_host(k) or "").encode()) % shard[1] == shard[0]}}
+        # nowy podział na części: przejmujemy wszystko, co już wiemy o stronach z tej części
+        # (z poprzedniego pojedynczego stanu i z części przy innej liczbie zadań)
+        units_known = {}
+        for f in sorted((store.root / "state").glob("bip_generic*.json")):
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except ValueError:
+                continue
+            for k, v in (data.get("units") or {}).items():
+                if zlib.crc32((_host(k) or "").encode()) % shard[1] == shard[0]:
+                    prev = units_known.get(k)
+                    if not prev or (v.get("found") or "") >= (prev.get("found") or ""):
+                        units_known[k] = v
+        st = {"units": units_known}
     entries = st.setdefault("units", {})
     now = datetime.now(timezone.utc)
     todo, hosts = [], set()
