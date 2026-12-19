@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 def _ts(v: str) -> datetime:
@@ -346,6 +346,7 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
                 continue
             with lock:
                 done += 1
+                entry["checked"] = now.isoformat()[:19]
                 entries[u["bip"]] = entry
                 for r in recs:
                     if store.upsert(r) and not (r.get("ext") or {}).get("baseline"):
@@ -353,9 +354,13 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
     st["cursor"] = (cursor + done) % max(1, len(todo))
     st["last_run"] = now.isoformat()[:19]
     ok = sum(1 for e in entries.values() if e.get("sections") and not e.get("error"))
-    st["summary"] = {"stron": len(todo), "z_dzialami": ok,
+    # ile stron z tej części nie zostało sprawdzonych w ciągu ostatnich ~20 godzin (do dokończenia)
+    fresh = (now - timedelta(hours=20)).isoformat()[:19]
+    left = sum(1 for u in todo if (entries.get(u["bip"]) or {}).get("checked", "") < fresh)
+    st["summary"] = {"stron": len(todo), "z_dzialami": ok, "do_sprawdzenia": left,
                      "bez_dzialow": sum(1 for e in entries.values() if not e.get("sections") and not e.get("error")),
                      "bledy": sum(1 for e in entries.values() if e.get("error"))}
     store.save_state(state_name(shard), st)
     log(f"  bip-www: sprawdzono {done}, nowych {new}; {st['summary']}")
+    store.www_left = getattr(store, "www_left", 0) + left
     return new

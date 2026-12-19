@@ -21,6 +21,10 @@ on:
         description: "Budżet czasu obserwatora stron (min)"
         required: false
         default: "200"
+      kontynuacja:
+        description: "Numer dokończenia (ustawiane automatycznie, nie zmieniaj)"
+        required: false
+        default: "0"
       bzp_days:
         description: "Ile dni wstecz pobrać BZP/TED (domyślnie 2, max 14)"
         required: false
@@ -99,6 +103,9 @@ jobs:
     needs: [zrodla, strony]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -117,6 +124,7 @@ jobs:
           pattern: wynik-*
           path: wyniki
       - name: Scal wyniki
+        id: merge
         run: python -m radar merge --data dane wyniki/*
       - name: Zapisz dane
         working-directory: dane
@@ -127,3 +135,17 @@ jobs:
           if git diff --cached --quiet; then echo "brak zmian"; exit 0; fi
           git commit -m "Dane $(date -u +%F)"
           for i in 1 2 3; do git pull --rebase && git push && break; sleep 10; done
+
+      - name: Dokończ strony BIP w kolejnym przebiegu
+        if: steps.merge.outputs.www_left != '' && steps.merge.outputs.www_left != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEFT: ${{ steps.merge.outputs.www_left }}
+          NEXT: ${{ github.event.inputs.kontynuacja || '0' }}
+        run: |
+          N=$((NEXT + 1))
+          if [ "$N" -gt 6 ]; then echo "Limit 6 dokończeń - reszta jutro"; exit 0; fi
+          echo "Zostało $LEFT stron BIP - uruchamiam dokończenie nr $N"
+          gh api -X POST repos/${{ github.repository }}/actions/workflows/codziennie.yml/dispatches \
+            -f ref=main -f "inputs[only]=bip-www" -f "inputs[kontynuacja]=$N" \
+            -f "inputs[region]=${REGION}" -f "inputs[www_minutes]=${WWW:-240}"

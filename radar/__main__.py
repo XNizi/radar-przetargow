@@ -94,7 +94,8 @@ def cmd_collect(args):
         for f in (store.root / "state").glob("*.json"):
             if before.get(f.name) != f.read_bytes():  # tylko stany źródeł, które ten przebieg zmienił
                 shutil.copy(f, out / "state" / f.name)
-        (out / "summary.json").write_text(json.dumps({"summary": summary, "failed": failed}), encoding="utf-8")
+        (out / "summary.json").write_text(json.dumps({"summary": summary, "failed": failed,
+                                                      "www_left": getattr(store, "www_left", 0)}), encoding="utf-8")
         log(f"eksport: {n} ogłoszeń do {out}")
         log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
         return 1 if failed else 0
@@ -135,7 +136,7 @@ def _shard(text):
 def cmd_merge(args):
     """Scala wyniki równoległych przebiegów (katalogi z --export) w repo danych."""
     store = Store(args.data)
-    summary, failed, new = {}, [], 0
+    summary, failed, new, www_left = {}, [], 0, 0
     for d in sorted(Path(x) for x in args.inputs):
         rec_f = d / "records.jsonl"
         if rec_f.exists():
@@ -152,12 +153,17 @@ def cmd_merge(args):
             for k, v in s["summary"].items():
                 summary[k] = summary.get(k, 0) + v
             failed += [x for x in s["failed"] if x not in failed]
+            www_left += s.get("www_left", 0)
         else:
             failed.append(f"brak wyniku: {d.name}")
     store.flush()
     cov = _coverage(store)
     path = digest.write(store, summary=summary, failed=failed, coverage=cov)
-    log(f"scalono: nowych {new}; zestawienie: {path}")
+    log(f"scalono: nowych {new}; zestawienie: {path}; stron BIP do dokończenia: {www_left}")
+    import os
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+            fh.write(f"www_left={www_left}\n")
     log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
     return 0
 
