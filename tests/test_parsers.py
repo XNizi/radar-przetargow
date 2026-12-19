@@ -276,3 +276,16 @@ def test_bzp_platform_and_coverage_ids():
     assert same_title("ZP.271.5.2026 Dostawa mebli do Szkoły Podstawowej nr 3 w Tychach",
                       "Dostawa mebli do Szkoły Podstawowej nr 3 w Tychach")
     assert not same_title("Dostawa mebli do szkoły", "Remont dachu budynku urzędu gminy")
+
+
+def test_logintrade_list():
+    from radar.sources.logintrade import parse_list, tenant
+    rows = parse_list((FX / "lt_list.html").read_text(encoding="utf-8"))
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["id"] == "248590" and r["znak"] == "RIZPiFZ.271.79.2026" and r["buyer"] == "Gmina Celestynów"
+    assert r["created"] == "2026-12-17T15:33:00" and r["deadline"] == "2027-01-05T11:00:00" and r["active"]
+    assert tenant("https://celestynow.logintrade.net/rejestracja/ustawowe.html") == "celestynow.logintrade.net"
+    assert tenant("https://www.logintrade.pl") is None
+    from radar.coverage import expected_id
+    assert expected_id(r["url"], {}) == "lt:celestynow.logintrade.net:248590"

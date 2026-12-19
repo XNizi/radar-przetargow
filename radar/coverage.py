@@ -22,7 +22,8 @@ from .buyers import system_of
 COLLECTED = {
     "e-Zamówienia": ("ezamowienia", 90),
     "platformazakupowa.pl": ("platformazakupowa", 85),
-    "ezamawiajacy (Marketplanet)": ("ezamawiajacy", 80),
+    "ezamawiajacy.pl (Marketplanet)": ("ezamawiajacy", 80),
+    "logintrade": ("logintrade", 80),
 }
 _STOP = {"w", "we", "z", "i", "oraz", "na", "dla", "do", "od", "o", "po", "przez", "a", "the"}
 
@@ -71,6 +72,9 @@ def expected_id(platform_url: str, rec: dict) -> str | None:
     m = re.search(r"/demand/(\d+)", u)
     if m and h.endswith("ezamawiajacy.pl"):
         return f"mp:{h}:{m.group(1)}"
+    m = re.search(r"/zapytania_email,(\d+),", u)
+    if m and h.endswith("logintrade.net"):
+        return f"lt:{h}:{m.group(1)}"
     m = re.search(r"(ocds-148610-[0-9a-f-]{36})", u)
     if m:
         return f"ezp:{m.group(1)}"

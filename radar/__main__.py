@@ -13,11 +13,11 @@ from pathlib import Path
 import traceback
 
 from . import buyers, coverage, cuw, digest, registry, rspo
-from .sources import bk, bzp, ezamowienia, generic, marketplanet, platformazakupowa, samorzad, ssdip, ted
+from .sources import bk, bzp, ezamowienia, generic, logintrade, marketplanet, platformazakupowa, samorzad, ssdip, ted
 from .units import all_units
 from .store import Store
 
-ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "ezamawiajacy", "bip-govpl", "bip-ssdip", "bip-www"]
+ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "ezamawiajacy", "logintrade", "bip-govpl", "bip-ssdip", "bip-www"]
 
 
 def log(msg):
@@ -62,6 +62,8 @@ def cmd_collect(args):
                 n = samorzad.collect(store, all_units(store, args.region), log=log, budget_min=args.bip_minutes)
             elif name == "ezamawiajacy":
                 n = marketplanet.collect(store, _platforms(store), log=log, budget_min=45)
+            elif name == "logintrade":
+                n = logintrade.collect(store, _platforms(store), log=log, budget_min=40)
             elif name == "bip-www":
                 n = generic.collect(store, all_units(store, args.region), log=log, budget_min=args.www_minutes,
                                     workers=args.workers, shard=_shard(args.shard))
