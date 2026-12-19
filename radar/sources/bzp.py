@@ -3,6 +3,7 @@
 Endpoint: https://ezamowienia.gov.pl/mo-board/api/v1/notice
 Stronicowanie: PageSize<=100 + SearchAfter=<objectId ostatniego rekordu>.
 """
+import re
 from datetime import date, timedelta
 
 from ..classify import BZP_KIND
@@ -77,8 +78,24 @@ def _record(n: dict) -> dict:
             "tenderId": tender,
             "belowEU": n.get("isTenderAmountBelowEU"),
             "contractors": n.get("contractors") or None,
+            # gdzie toczy się postępowanie (platforma) - do pomiaru pokrycia platform
+            "platform_url": _platform(n),
         },
     }
+
+
+_PLATFORM_RX = re.compile(r"Adres strony internetowej prowadzonego postępowania:?\s*(\S+)")
+
+
+def _platform(n: dict) -> str | None:
+    if n.get("noticeType") not in ("ContractNotice", "SmallContractNotice", "CompetitionNotice", "ConcessionNotice"):
+        return None
+    text = re.sub(r"<[^>]+>", " ", n.get("htmlBody") or "").replace("&nbsp;", " ")
+    m = _PLATFORM_RX.search(text)
+    if not m:
+        return None
+    u = m.group(1).strip().rstrip(".,;")
+    return u if u.startswith("http") else "https://" + u
 
 
 def collect(store, days_back: int = 2, log=print):

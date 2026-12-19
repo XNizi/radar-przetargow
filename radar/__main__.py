@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 import traceback
 
-from . import buyers, cuw, digest, registry, rspo
+from . import buyers, coverage, cuw, digest, registry, rspo
 from .sources import bk, bzp, ezamowienia, generic, marketplanet, platformazakupowa, samorzad, ssdip, ted
 from .units import all_units
 from .store import Store
@@ -88,11 +88,31 @@ def cmd_collect(args):
         log(f"eksport: {n} ogłoszeń do {out}")
         log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
         return 1 if failed else 0
-    path = digest.write(store, summary=summary, failed=failed)
+    path = digest.write(store, summary=summary, failed=failed, coverage=_coverage(store))
     log(f"zestawienie: {path}")
     log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
     # błąd któregokolwiek źródła = czerwony przebieg w Actions (GitHub wysyła wtedy maila)
     return 1 if failed else 0
+
+
+def _coverage(store):
+    try:
+        cov = coverage.measure(store)
+        store.save_state("coverage", cov)
+        for name, p in cov["platformy"].items():
+            if p["zbieramy"]:
+                log(f"  pokrycie {name}: {p['mamy']}/{p['bzp']} = {p['procent']}%")
+        return cov
+    except Exception:  # noqa: BLE001 - pomiar nie może zepsuć zapisu danych
+        traceback.print_exc()
+        return None
+
+
+def cmd_coverage(args):
+    store = Store(args.data)
+    cov = _coverage(store)
+    print("\n".join(coverage.markdown(cov)))
+    return 0
 
 
 def _shard(text):
@@ -125,7 +145,8 @@ def cmd_merge(args):
         else:
             failed.append(f"brak wyniku: {d.name}")
     store.flush()
-    path = digest.write(store, summary=summary, failed=failed)
+    cov = _coverage(store)
+    path = digest.write(store, summary=summary, failed=failed, coverage=cov)
     log(f"scalono: nowych {new}; zestawienie: {path}")
     log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
     return 0
@@ -169,6 +190,8 @@ def main(argv=None):
     c.add_argument("--workers", type=int, default=8, help="wątki obserwatora stron")
     c.add_argument("--shard", help="część stron do sprawdzenia, np. 0/6")
     c.add_argument("--export", help="katalog na wynik do scalenia (przebiegi równoległe)")
+    cv = sub.add_parser("coverage")
+    cv.add_argument("--data", required=True)
     m = sub.add_parser("merge")
     m.add_argument("--data", required=True)
     m.add_argument("inputs", nargs="+")
@@ -186,7 +209,7 @@ def main(argv=None):
     ob.add_argument("--data", required=True)
     ob.add_argument("--minutes", type=float, default=150)
     args = p.parse_args(argv)
-    return {"collect": cmd_collect, "merge": cmd_merge, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga}[args.cmd](args)
+    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga}[args.cmd](args)
 
 
 if __name__ == "__main__":

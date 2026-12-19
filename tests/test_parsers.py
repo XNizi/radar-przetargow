@@ -258,3 +258,21 @@ def test_http_short_error():
     from radar.http import _permanent, _short_error
     e = Exception("HTTPSConnectionPool(host='x', port=443): Max retries exceeded (Caused by NameResolutionError(...))")
     assert _permanent(e) and _short_error(e).startswith("DNS")
+
+
+def test_bzp_platform_and_coverage_ids():
+    from radar.sources.bzp import _platform
+    from radar.coverage import expected_id, same_buyer, same_title
+    body = "<h3>2.6.) Adres strony internetowej prowadzonego postępowania</h3><p><a href='x'>https://platformazakupowa.pl/transakcja/1405507</a></p>"
+    assert _platform({"noticeType": "ContractNotice", "htmlBody": body}) == "https://platformazakupowa.pl/transakcja/1405507"
+    txt = open(FX / "bzp_cn.txt", encoding="utf-8").read()
+    assert _platform({"noticeType": "ContractNotice", "htmlBody": txt}) == "https://polsl.ezamawiajacy.pl/app/login"
+    assert _platform({"noticeType": "TenderResultNotice", "htmlBody": body}) is None
+    assert expected_id("https://platformazakupowa.pl/transakcja/1405507", {}) == "pz:1405507"
+    assert expected_id("https://zus.ezamawiajacy.pl/pn/zus/demand/337699/notice/public/details", {}) == "mp:zus.ezamawiajacy.pl:337699"
+    assert expected_id("https://ezamowienia.gov.pl/mp-client/search/list/ocds-148610-54a31c5f-387f-48fd-87e6-a6c2d4d3f322", {}).startswith("ezp:ocds-148610-54a31c5f")
+    assert expected_id("https://polsl.ezamawiajacy.pl/app/login", {}) is None
+    assert same_buyer("Gmina Miasto Tychy", "GMINA MIASTO TYCHY - Urząd Miasta")
+    assert same_title("ZP.271.5.2026 Dostawa mebli do Szkoły Podstawowej nr 3 w Tychach",
+                      "Dostawa mebli do Szkoły Podstawowej nr 3 w Tychach")
+    assert not same_title("Dostawa mebli do szkoły", "Remont dachu budynku urzędu gminy")
