@@ -10,7 +10,7 @@ from .http import UA
 
 def main(urls: list[str], chars: int = 1500):
     s = requests.Session()
-    s.headers["User-Agent"] = UA
+    s.headers.update({"User-Agent": UA, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "pl-PL,pl;q=0.9"})
     for u in urls:
         u = u.strip()
         if not u:

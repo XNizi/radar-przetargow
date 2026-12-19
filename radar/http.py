@@ -5,10 +5,15 @@ import time
 
 import requests
 
-UA = "radar-przetargow/0.1 (+https://github.com/XNizi/radar-przetargow)"
+# format jak u Googlebota: zgodny z przeglądarkowym, ale jawnie mówi, że to bot i czyj
+UA = "Mozilla/5.0 (compatible; radar-przetargow/0.1; +https://github.com/XNizi/radar-przetargow)"
 
 _session = requests.Session()
-_session.headers.update({"User-Agent": UA, "Accept-Language": "pl-PL,pl;q=0.9"})
+_session.headers.update({
+    "User-Agent": UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "pl-PL,pl;q=0.9",
+})
 _last_call: dict[str, float] = {}
 
 # minimalna przerwa między zapytaniami do tego samego hosta (sekundy)
