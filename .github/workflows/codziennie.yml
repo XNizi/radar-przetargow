@@ -1,6 +1,6 @@
 name: Zbieranie ogłoszeń (codziennie)
 
-# Strony BIP sprawdza 10 równoległych zadań (każde swoją część hostów, każdy serwer
+# Strony BIP sprawdza 19 równoległych zadań (limit GitHuba: 20 zadań naraz, 20. to "zrodla") (każde swoją część hostów, każdy serwer
 # dalej dostaje zapytania po kolei z przerwą). Reszta źródeł idzie w zadaniu "zrodla".
 # Na końcu zadanie "zapis" scala wszystko i robi jeden commit do repo z danymi.
 
@@ -70,7 +70,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -86,7 +86,7 @@ jobs:
       - name: Strony BIP, część ${{ matrix.part }}
         run: |
           if [ -n "$ONLY" ] && [[ ",$ONLY," != *",bip-www,"* ]]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
-          python -m radar collect --data dane --only bip-www --shard ${{ matrix.part }}/10 --workers 12 \
+          python -m radar collect --data dane --only bip-www --shard ${{ matrix.part }}/19 --workers 24 \
             --www-minutes ${WWW:-200} ${REGION:+--region $REGION} --export wynik
       - uses: actions/upload-artifact@v4
         if: always()
