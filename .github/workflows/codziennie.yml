@@ -21,6 +21,10 @@ on:
         description: "Budżet czasu obserwatora stron (min)"
         required: false
         default: "200"
+      bzp_days:
+        description: "Ile dni wstecz pobrać BZP/TED (domyślnie 2, max 14)"
+        required: false
+        default: "2"
 
 concurrency:
   group: dane-zbieranie
@@ -30,6 +34,7 @@ env:
   ONLY: ${{ github.event.inputs.only }}
   REGION: ${{ github.event.inputs.region }}
   WWW: ${{ github.event.inputs.www_minutes }}
+  BZP_DAYS: ${{ github.event.inputs.bzp_days }}
 
 jobs:
   zrodla:
@@ -51,7 +56,7 @@ jobs:
         run: |
           SRC=$(python -c "import os; from radar.__main__ import ALL; o=os.environ.get('ONLY') or ','.join(ALL); print(','.join(x for x in o.split(',') if x and x!='bip-www'))")
           if [ -z "$SRC" ]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
-          python -m radar collect --data dane --only "$SRC" --bip-minutes 45 ${REGION:+--region $REGION} --export wynik
+          python -m radar collect --data dane --only "$SRC" --days ${BZP_DAYS:-2} --bip-minutes 45 ${REGION:+--region $REGION} --export wynik
       - uses: actions/upload-artifact@v4
         if: always()
         with:
