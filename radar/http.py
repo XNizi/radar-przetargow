@@ -23,9 +23,26 @@ DEFAULT_DELAY = 0.7
 _lock = threading.Lock()
 
 
+# polskie domeny "funkcjonalne" i regionalne drugiego poziomu: gmina.pl, com.pl, waw.pl ...
+_PL_SLD = {"com", "net", "org", "edu", "gov", "info", "biz", "gmina", "powiat", "waw", "krakow", "wroc",
+           "lodz", "poznan", "gda", "szczecin", "katowice", "lublin", "bialystok", "torun", "olsztyn",
+           "rzeszow", "kielce", "opole", "zgora", "slask", "mazury", "pomorze", "malopolska", "wielkopolska",
+           "podlasie", "warmia", "nysa", "bydgoszcz", "nom", "priv", "shop", "sklep", "media", "mil"}
+
+
+def server_group(host: str) -> str:
+    """Klucz "jednego serwera": wszystkie subdomeny tej samej domeny (np. *.bip.lubelskie.pl,
+    *.edupage.org, *.nv.pl) zwykle stoją na jednym serwerze z limitem połączeń z jednego IP."""
+    p = (host or "").lower().split(".")
+    if len(p) >= 3 and p[-1] == "pl" and p[-2] in _PL_SLD:
+        return ".".join(p[-3:])
+    return ".".join(p[-2:])
+
+
 def _wait(host: str, delay: float) -> None:
-    # rezerwujemy kolejny wolny termin dla hosta pod blokadą, żeby kilka wątków
-    # nie uderzało w ten sam serwer naraz (edupage, szkolnastrona, finn itp.)
+    # rezerwujemy kolejny wolny termin dla serwera pod blokadą, żeby kilka wątków
+    # nie uderzało w ten sam serwer naraz (bip.lubelskie.pl, edupage, szkolnastrona, finn itp.)
+    host = server_group(host)
     with _lock:
         now = time.time()
         slot = max(now, _last_call.get(host, 0.0) + delay + random.uniform(0, 0.2))

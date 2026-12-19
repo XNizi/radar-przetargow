@@ -35,7 +35,7 @@ from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 
 from ..classify import classify_title
-from ..http import get
+from ..http import get, server_group
 
 SECTION = re.compile(
     r"zam[óo]wieni[ae] publiczn|zam[óo]wieni[ae] (do|poniżej|powyżej|o warto)|zapytani[ae] ofertow|"
@@ -299,7 +299,7 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
             except ValueError:
                 continue
             for k, v in (data.get("units") or {}).items():
-                if zlib.crc32((_host(k) or "").encode()) % shard[1] == shard[0]:
+                if zlib.crc32(server_group(_host(k) or "").encode()) % shard[1] == shard[0]:
                     prev = units_known.get(k)
                     if not prev or (v.get("found") or "") >= (prev.get("found") or ""):
                         units_known[k] = v
@@ -315,10 +315,18 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
         if not h or OWN_SOURCES.search(h) or h.endswith(".bip.gov.pl") or h in hosts:
             continue
         hosts.add(h)  # jedna jednostka na host - działy znajdziemy z jej strony
-        if shard and shard[1] > 1 and zlib.crc32(h.encode()) % shard[1] != shard[0]:
+        # podział na części po serwerze (domenie), nie po hoście - żeby subdomeny jednego serwera
+        # trafiały do jednego zadania i były odpytywane po kolei, a nie z 19 zadań naraz
+        if shard and shard[1] > 1 and zlib.crc32(server_group(h).encode()) % shard[1] != shard[0]:
             continue
         todo.append({**u, "bip": b if "://" in b else "https://" + b})
     todo.sort(key=lambda u: u["bip"])
+    # przeplatamy serwery (round-robin), żeby wątki nie czekały w kolejce do jednego serwera
+    groups: dict[str, list] = {}
+    for u in todo:
+        groups.setdefault(server_group(_host(u["bip"]) or ""), []).append(u)
+    lanes = sorted(groups.values(), key=len, reverse=True)
+    todo = [lane[i] for i in range(max((len(x) for x in lanes), default=0)) for lane in lanes if i < len(lane)]
     cursor = st.get("cursor", 0) % max(1, len(todo))
     order = todo[cursor:] + todo[:cursor]
     part = f" (część {shard[0] + 1} z {shard[1]})" if shard and shard[1] > 1 else ""

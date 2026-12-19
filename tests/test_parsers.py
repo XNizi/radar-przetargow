@@ -357,3 +357,12 @@ def test_sidas_finn_records():
     assert tenant("https://gwwreczycawielka.e-zp.finn.pl/procurements/353/procurement") == "gwwreczycawielka.e-zp.finn.pl"
     from radar.coverage import expected_id
     assert expected_id("https://gwwreczycawielka.e-zp.finn.pl/procurements/353/procurement", {}) == "finn:gwwreczycawielka.e-zp.finn.pl:353"
+
+
+def test_server_group():
+    from radar.http import server_group as g
+    assert g("ugtelatyn.bip.lubelskie.pl") == g("zdpradzynpodlaski.bip.lubelskie.pl") == "lubelskie.pl"
+    assert g("bip.ugklodzko.nv.pl") == "nv.pl"
+    assert g("bip.gaworzyce.com.pl") == "gaworzyce.com.pl"
+    assert g("www.zsp1.edupage.org") == "edupage.org"
+    assert g("ug.malechowo.ibip.pl") == "ibip.pl"
