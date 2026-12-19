@@ -100,6 +100,15 @@ def _numbers(title) -> frozenset:
     return frozenset(x.lower() for x in _NUM.findall(t))
 
 
+def _core_words(title: str) -> list[str]:
+    """Słowa tytułu bez numeru sprawy na początku ("ez 644 406 26 dostawy bielizny" -> "dostawy bielizny")."""
+    w = _norm(title).split()
+    i = 0
+    while i < len(w) and i < 8 and (any(c.isdigit() for c in w[i]) or len(w[i]) <= 3):
+        i += 1
+    return w[i:]
+
+
 def _same_title_strict(a: str, b: str) -> bool:
     """Jak same_title, ale "jeden tytuł zawiera drugi" tylko przy podobnej długości -
     "Wywóz odpadów" nie może połknąć "Wywóz odpadów z targowisk miejskich"."""
@@ -181,17 +190,17 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             or (r.get("deadline") or "")[:10] >= today.isoformat()]
     blocks: dict[str, list[dict]] = defaultdict(list)
     for r in pool:
-        nt = _norm(r.get("title") or "")
-        if len(nt) < 15:
+        words = _core_words(r.get("title") or "")
+        if len(" ".join(words)) < 15:
             continue
-        # numer sprawy na początku tytułu (np. "ZP.271.5.2026 ...") psuje porównanie - zdejmujemy go
-        nt2 = re.sub(r"^[a-z]{1,6} ?\d[\d ]{3,}\d{4} ", "", nt)
+        head = " ".join(words[:3])
         if r.get("deadline"):
-            blocks["d:" + r["deadline"][:10]].append(r)
-        blocks["t:" + " ".join(nt2.split()[:4])].append(r)
+            # termin + początek tytułu: małe bloki nawet w dni, gdy kończy się 1000+ przetargów
+            blocks["d:" + r["deadline"][:10] + ":" + " ".join(words[:2])].append(r)
+        blocks["t:" + head].append(r)
     fuzzy = 0
     for group in blocks.values():
-        if len(group) < 2 or len(group) > 400:
+        if len(group) < 2 or len(group) > 600:
             continue
         for i, a in enumerate(group):
             for b in group[i + 1:]:
