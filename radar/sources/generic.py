@@ -13,6 +13,11 @@ Nie zadziała wszędzie (strony w JS, nietypowe menu) - wtedy jednostka trafia d
 raportu state/bip_generic.json z opisem problemu.
 """
 import re
+import warnings
+
+from bs4 import XMLParsedAsHTMLWarning
+
+warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed

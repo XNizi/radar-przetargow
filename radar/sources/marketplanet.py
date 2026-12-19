@@ -92,10 +92,16 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
             if not cur.get("slug"):
                 html = get(f"https://{host}/", delay=1.0)
                 m = _PN.search(html)
+                if not m and "HomeServlet" in html:
+                    # starsza wersja platformy: strona główna tylko przekierowuje na servlet/HomeServlet
+                    html = get(f"https://{host}/servlet/HomeServlet", delay=1.0)
+                    m = _PN.search(html)
                 if not m:
                     cur["error"] = "nie znaleziono ścieżki /pn/"
                     continue
                 cur["slug"] = m.group(1)
+                cur["lists"] = menu_lists(html, cur["slug"])
+                cur.pop("error", None)
             slug = cur["slug"]
             if not cur.get("lists"):
                 html = get(f"https://{host}/pn/{slug}/demand/notice/public/current/list", delay=1.0)

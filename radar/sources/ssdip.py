@@ -115,6 +115,13 @@ def collect(store, units: list[dict], log=print, budget_min: float = 60, per_lis
     order = todo[cursor:] + todo[:cursor]
     errors = st.setdefault("errors", {})
     new = done = 0
+    blocked = 0
+    # bip.gov.pl odrzuca (403) zapytania z serwerów GitHuba: nie walimy w zamknięte drzwi codziennie,
+    # tylko raz na 7 dni sprawdzamy, czy blokada zniknęła
+    since = st.get("blocked_since")
+    if since and (datetime.now(timezone.utc) - datetime.fromisoformat(since).replace(tzinfo=timezone.utc)).days < 7:
+        log(f"  bip-ssdip: serwer bip.gov.pl blokuje nas (403) od {since[:10]}, pomijam do ponownej próby")
+        return 0
     log(f"  bip-ssdip: {len(todo)} jednostek, start od #{cursor}")
     for base, u in order:
         if time.time() - t0 > budget_min * 60:
@@ -169,6 +176,15 @@ def collect(store, units: list[dict], log=print, budget_min: float = 60, per_lis
             errors.pop(base, None)
         except RuntimeError as e:
             errors[base] = str(e)[:160]
+            if "HTTP 403" in str(e):
+                blocked += 1
+                if blocked >= 5:
+                    st["blocked_since"] = datetime.now(timezone.utc).isoformat()[:19]
+                    log("  bip-ssdip: 5 razy z rzędu 403 - serwer blokuje, przerywam")
+                    break
+                continue
+        blocked = 0
+        st.pop("blocked_since", None)
     st["cursor"] = (cursor + done) % max(1, len(todo))
     st["last_run"] = datetime.now(timezone.utc).isoformat()[:19]
     store.save_state("bip_ssdip", st)
