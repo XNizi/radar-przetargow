@@ -241,7 +241,7 @@ def test_shard_split():
 
 def test_generic_sections_and_urls():
     from radar.sources.generic import SECTION, NOT_SECTION, SECTION_HREF, BAD_BIP_LINK, clean_url
-    ok = ["Przetargi i ogłoszenia", "Ogłoszenia o przetargach", "Zapytania cenowe", "Konkurs ofert",
+    ok = ["Przetargi i ogłoszenia", "Ogłoszenia o przetargach", "Zapytania cenowe",
           "Postępowania poniżej 130 tys.", "Informacje o zamówieniach", "Zamówienia publiczne - ogłoszenia i wyniki"]
     for t in ok:
         assert SECTION.search(t) and not NOT_SECTION.search(t), t

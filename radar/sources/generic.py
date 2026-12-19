@@ -41,7 +41,7 @@ SECTION = re.compile(
     r"zam[óo]wieni[ae] publiczn|zam[óo]wieni[ae] (do|poniżej|powyżej|o warto)|zapytani[ae] ofertow|"
     r"^przetargi$|przetargi i zam|og[łl]oszeni[ae] o zam[óo]wieni|zam[óo]wieni[ae] bagateln|"
     r"zam[óo]wieni[ae]( |$)|rozeznani[ae] rynku|postępowani[ae] o udzieleni|zaproszeni[ae] do składania|"
-    r"przetarg|zapytani[ae] cenow|konkurs\w* ofert|post[ęe]powani[ae] (przetargow|poniżej|do \d)|"
+    r"przetarg|zapytani[ae] cenow|post[ęe]powani[ae] (przetargow|poniżej|do \d)|"
     r"zam[óo]wieni(a|ach)\b|informacj[ae] o zam[óo]wieni",
     re.I,
 )
@@ -175,6 +175,9 @@ _ITEM_NO = re.compile(r"^(przejd[źz]|poka[żz]|zobacz|wi[ęe]cej|czytaj|strona|
                       r"(stycze[ńn]|luty|marzec|kwiecie[ńn]|maj|czerwiec|lipiec|sierpie[ńn]|wrzesie[ńn]|"
                       r"pa[źz]dziernik|listopad|grudzie[ńn])\s+\d{4}$)|plan (zam[óo]wie[ńn]|post[ęe]powa[ńn])|"
                       r"mapa (strony|serwisu)|deklaracja dost|skargi|struktura|informator|zwi[ńn] / rozwi[ńn]|"
+                      r"^archiwum|zapisz jako|post[ęe]powania zako[ńn]czone|^formularz\w* ofert|^protok[óo][łl]|"
+                      r"plik w formacie|^og[łl]oszenia (przetarg|o zam)|^zobacz szczeg|"
+                      r"konkurs\w* ofert\w* na (realizacj|wsparci|powierzeni)|zada[ńn] publicznych|"
                       r"podcast|^\d+$|\.(pdf|docx?|xlsx?|odt|zip|rar|xml|jpe?g|png)\s*$", re.I)
 _ITEM_PREFIX = re.compile(r"^(czytaj dalej( na temat)?:?|więcej o:?)\s*", re.I)
 

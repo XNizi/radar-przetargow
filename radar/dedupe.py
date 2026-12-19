@@ -26,8 +26,16 @@ _OCDS = re.compile(r"ocds-148610-[0-9a-f-]{36}")
 
 
 class _DSU:
+    """Zbiory rozłączne + pilnowanie, żeby nie skleić grup z różnymi terminami składania ofert
+    (łączenie przechodnie: A~B i B~C nie może zrobić A~C, gdy A i C mają inne terminy)."""
+
     def __init__(self):
         self.p = {}
+        self.deadlines: dict[str, set] = {}
+
+    def compatible(self, a, b) -> bool:
+        da, db = self.deadlines.get(self.find(a), set()), self.deadlines.get(self.find(b), set())
+        return not (da and db and da != db)
 
     def find(self, x):
         self.p.setdefault(x, x)
@@ -40,6 +48,7 @@ class _DSU:
         ra, rb = self.find(a), self.find(b)
         if ra != rb:
             self.p[rb] = ra
+            self.deadlines[ra] = self.deadlines.get(ra, set()) | self.deadlines.pop(rb, set())
 
 
 def _bzp_no(r: dict) -> str | None:
@@ -60,7 +69,12 @@ def _ocds(r: dict) -> str | None:
     return None
 
 
-_NOT_PURCHASE = re.compile(r"sprzeda[żz]|dzier[żz]aw|najem|najmu|przetarg\w* ustn|nieruchomo|zbyci|licytac", re.I)
+# sprzedaż / dzierżawa / oddanie w najem majątku jednostki - to nie są zakupy
+_NOT_PURCHASE = re.compile(r"sprzeda[żz]y? (nieruchomo|dzia[łl]k|lokal|samochod|pojazd|sk[łl]adnik|drewna|mienia)|"
+                           r"przetarg\w* (ustn|na sprzeda[żz]|na dzier[żz]aw|na najem)|dzier[żz]aw|zbyci[ae]|licytac|"
+                           r"oddani[ae] w (najem|u[żz]yczenie)|najem (lokal|nieruchomo|pomieszcz|grunt|powierzchni|dzia[łl]k)|"
+                           r"na najem (lokal|pomieszcz|powierzchni)", re.I)
+_YEAR = re.compile(r"\b(20[12]\d)\b")
 
 
 def relevant(r: dict, today: date) -> bool:
@@ -77,22 +91,55 @@ def relevant(r: dict, today: date) -> bool:
     return True
 
 
+_NUM = re.compile(r"\d+|\b[ivx]{1,4}\b", re.I)
+
+
+def _numbers(title) -> frozenset:
+    """Liczby i numery rzymskie z tytułu, bez numeru sprawy na początku (ZP.271.5.2026)."""
+    t = re.sub(r"^\s*[\w.\-/]*\d[\w.\-/]*\s+", "", title or "")
+    return frozenset(x.lower() for x in _NUM.findall(t))
+
+
+def _same_title_strict(a: str, b: str) -> bool:
+    """Jak same_title, ale "jeden tytuł zawiera drugi" tylko przy podobnej długości -
+    "Wywóz odpadów" nie może połknąć "Wywóz odpadów z targowisk miejskich"."""
+    if not same_title(a, b):
+        return False
+    na, nb = _norm(a), _norm(b)
+    if na in nb or nb in na:
+        return min(len(na), len(nb)) / max(len(na), len(nb), 1) >= 0.75
+    return True
+
+
 def _site(r: dict) -> str:
     from urllib.parse import urlparse
     return (urlparse(r.get("url") or "").hostname or "").lower()
 
 
-def _current(members, deadline, today: date) -> bool:
-    """Czy przetarg jest "na teraz": termin ofert w przyszłości, a bez terminu - świeża publikacja."""
+def _current(members, deadline, today: date, site_first: dict) -> bool:
+    """Czy przetarg jest "na teraz": termin ofert w przyszłości; bez terminu - świeża publikacja;
+    bez żadnej daty - pozycja, która pojawiła się na BIP-ie PO pierwszym skanie tej strony (w ost. 7 dniach)."""
     t = today.isoformat()
     if deadline:
         return deadline[:10] >= t
+    years = [int(y) for m in members for y in _YEAR.findall(m.get("title") or "")]
+    if years and max(years) < today.year:
+        return False  # "... w 2024 r." bez terminu - stara sprawa
     recent = (today - timedelta(days=30)).isoformat()
-    pub = min((m["published"] for m in members if m.get("published")), default=None)
+    tomorrow = (today + timedelta(days=1)).isoformat()
+    pub = min((m["published"] for m in members if re.match(r"\d{4}-\d{2}-\d{2}", m.get("published") or "")
+               and m["published"][:10] <= tomorrow), default=None)
     if pub:
         return pub[:10] >= recent
     week = (today - timedelta(days=7)).isoformat()
-    return any(not (m.get("ext") or {}).get("baseline") and (m.get("first_seen") or "")[:10] >= week for m in members)
+    for m in members:
+        fs = (m.get("first_seen") or "")[:10]
+        if (m.get("ext") or {}).get("baseline") or fs < week:
+            continue
+        # pozycja zebrana przy pierwszej wizycie na stronie to nie "nowość", tylko stan wyjściowy
+        if fs > site_first.get(_site(m), "9999"):
+            return True
+    return False
 
 
 def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> dict:
@@ -102,6 +149,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
     dsu = _DSU()
     for r in recs:
         dsu.find(r["id"])
+        if r.get("deadline"):
+            dsu.deadlines[r["id"]] = {r["deadline"][:10]}
 
     # 1-2. twarde klucze
     keyed: dict[str, list[str]] = defaultdict(list)
@@ -112,7 +161,7 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
     hard = 0
     for ids in keyed.values():
         for other in ids[1:]:
-            if dsu.find(ids[0]) != dsu.find(other):
+            if dsu.find(ids[0]) != dsu.find(other) and dsu.compatible(ids[0], other):
                 dsu.union(ids[0], other)
                 hard += 1
 
@@ -146,15 +195,20 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             continue
         for i, a in enumerate(group):
             for b in group[i + 1:]:
-                if a["source"] == b["source"] and a["source"] not in ("bip-www",):
-                    continue  # w obrębie jednego źródła (poza BIP-ami) dubli nie ma - mają własne id
-                if a["source"] == b["source"] == "bip-www" and _site(a) != _site(b):
-                    continue  # dwa różne BIP-y z takim samym tytułem to dwie różne sprawy
+                if a["source"] == b["source"]:
+                    continue  # w obrębie jednego źródła dubli przybliżeniem nie łączymy (różne części, lata, szkoły)
+                if a["source"].startswith("bip-") and b["source"].startswith("bip-"):
+                    continue
+                if _numbers(a.get("title")) != _numbers(b.get("title")) and _numbers(a.get("title")) \
+                        and _numbers(b.get("title")):
+                    continue  # "SP1" vs "SP2", "2024" vs "2025", "etap II" vs "III" - różne sprawy
+                if not dsu.compatible(a["id"], b["id"]):
+                    continue
                 if dsu.find(a["id"]) == dsu.find(b["id"]):
                     continue
                 if a.get("deadline") and b.get("deadline") and a["deadline"][:10] != b["deadline"][:10]:
                     continue
-                if not same_title(a.get("title") or "", b.get("title") or ""):
+                if not _same_title_strict(a.get("title") or "", b.get("title") or ""):
                     continue
                 if a.get("buyer_nip") and b.get("buyer_nip") and a["buyer_nip"] != b["buyer_nip"]:
                     continue
@@ -163,6 +217,12 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
                 dsu.union(a["id"], b["id"])
                 fuzzy += 1
 
+    site_first: dict[str, str] = {}
+    for r in recs:
+        if r["source"].startswith("bip-"):
+            h, fs = _site(r), (r.get("first_seen") or "")[:10]
+            if fs and fs < site_first.get(h, "9999"):
+                site_first[h] = fs
     clusters: dict[str, list[dict]] = defaultdict(list)
     for r in recs:
         clusters[dsu.find(r["id"])].append(r)
@@ -183,7 +243,7 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             "first_seen": min((m.get("first_seen") or "9") for m in members),
             "baseline": all((m.get("ext") or {}).get("baseline") for m in members),
             "bzp": next((k for k in map(_bzp_no, members) if k), None),
-            "aktualny": _current(members, deadline, today),
+            "aktualny": _current(members, deadline, today, site_first),
             "zrodla": [{"source": m["source"], "id": m["id"], "url": m.get("url")} for m in members],
         })
     out.sort(key=lambda t: (t.get("deadline") or "", t["id"]))
