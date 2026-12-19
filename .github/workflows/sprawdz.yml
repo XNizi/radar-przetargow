@@ -6,6 +6,10 @@ on:
       urls:
         description: "Adresy oddzielone spacją"
         required: true
+      grep:
+        description: "Wzorzec (regex) - pokaż fragmenty wokół trafień zamiast początku strony"
+        required: false
+        default: ""
       chars:
         description: "Ile znaków treści pokazać"
         default: "1500"
@@ -23,5 +27,6 @@ jobs:
       - run: pip install -r requirements.txt
       - env:
           URLS: ${{ github.event.inputs.urls }}
+          GREP: ${{ github.event.inputs.grep }}
           CHARS: ${{ github.event.inputs.chars }}
         run: python -c "import os; from radar.probe import main; main(os.environ['URLS'].split(), int(os.environ['CHARS']))"

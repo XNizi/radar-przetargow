@@ -25,7 +25,15 @@ def main(urls: list[str], chars: int = 1500):
                 r = s.get(u, timeout=40)
             print("STATUS:", r.status_code, "| FINAL:", r.url, "| TYPE:", r.headers.get("content-type"),
                   "| LEN:", len(r.content))
-            print(r.text[:chars])
+            import os, re as _re
+            pat = os.environ.get("GREP")
+            if pat:
+                # zamiast początku strony: fragmenty wokół trafień wzorca (max 8)
+                for m in list(_re.finditer(pat, r.text, _re.I))[:8]:
+                    print("...", r.text[max(0, m.start() - chars // 2): m.end() + chars // 2].replace("\n", " "), "...")
+                print("TRAFIEŃ:", len(_re.findall(pat, r.text, _re.I)))
+            else:
+                print(r.text[:chars])
         except Exception as e:  # noqa: BLE001
             print("BŁĄD:", e)
 
