@@ -179,6 +179,7 @@ _ITEM_NO = re.compile(r"^(przejd[źz]|poka[żz]|zobacz|wi[ęe]cej|czytaj|strona|
                       r"plik w formacie|^og[łl]oszenia (przetarg|o zam)|^zobacz szczeg|"
                       r"\.(pdf|docx?|xlsx?|txt|odt|zip|exe)\b|brak ofert|uniewa[żz]ni|rok 20\d\d$|"
                       r"^(lp|nazwa|przedmiot|termin|data)( |$)|^przetargi - |"
+                      r"^zam[óo]wienia (publiczne )?(poni[żz]ej|do|powy[żz]ej|o warto)|"
                       r"konkurs\w* ofert\w* na (realizacj|wsparci|powierzeni)|zada[ńn] publicznych|"
                       r"podcast|^\d+$|\.(pdf|docx?|xlsx?|odt|zip|rar|xml|jpe?g|png)\s*$", re.I)
 _ITEM_PREFIX = re.compile(r"^(czytaj dalej( na temat)?:?|więcej o:?)\s*", re.I)

@@ -239,7 +239,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
     # 1-2. twarde klucze
     keyed: dict[str, list[str]] = defaultdict(list)
     for r in recs:
-        for k in (_bzp_no(r), _ocds(r)):
+        eb = re.match(r"eb2b:[^:]+:(\d+)$", r["id"])
+        for k in (_bzp_no(r), _ocds(r), f"eb2b#{eb.group(1)}" if eb else None):
             if k:
                 keyed[k].append(r["id"])
     hard = 0
@@ -255,7 +256,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
         if r["source"] != "bzp":
             continue
         eid = expected_id((r.get("ext") or {}).get("platform_url") or "", r)
-        if eid and eid in by_id and dsu.find(eid) != dsu.find(r["id"]) and dsu.compatible(eid, r["id"]):
+        # adres postępowania z BZP jest pewny - łączymy nawet przy innym terminie (np. przedłużonym na platformie)
+        if eid and eid in by_id and dsu.find(eid) != dsu.find(r["id"]):
             dsu.union(r["id"], eid)
             linked += 1
 
