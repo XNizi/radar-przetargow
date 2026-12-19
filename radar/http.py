@@ -35,7 +35,8 @@ def _wait(host: str, delay: float) -> None:
 
 
 def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
-        timeout: int = 40, expect_json: bool = False, with_url: bool = False):
+        timeout: int = 40, expect_json: bool = False, with_url: bool = False, retry_403: bool = False):
+    """retry_403=True: dla API, które przy zbyt szybkich zapytaniach chwilowo odpowiada 403 (np. BZP)."""
     host = requests.utils.urlparse(url).hostname or ""
     err = None
     for attempt in range(tries):
@@ -45,7 +46,7 @@ def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
             if r.status_code in (404, 410):
                 # strony nie ma - ponawianie nic nie da
                 raise RuntimeError(f"GET {url} nie powiódł się: HTTP {r.status_code}")
-            if r.status_code == 403 and attempt >= 1:
+            if r.status_code == 403 and attempt >= 1 and not retry_403:
                 # odmowa dostępu: jedna ponowna próba, potem odpuszczamy (nie dobijamy się)
                 raise RuntimeError(f"GET {url} nie powiódł się: HTTP 403")
             if r.status_code in (429, 403, 502, 503, 504):

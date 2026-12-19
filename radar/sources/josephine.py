@@ -14,7 +14,9 @@ from ..classify import classify_title
 from ..http import get
 
 BASE = "https://josephine.proebiz.com"
-LIST_URL = BASE + "/pl/public-tenders/all?filter%5Bnuts%5D=167"
+# tylko trwające postępowania z Polski; kolejne strony: /pl/public-tenders/all/<N>?...
+LIST_URL = BASE + "/pl/public-tenders/all?filter%5Bnuts%5D=167&filter%5Bstate%5D=executed"
+PAGE_URL = BASE + "/pl/public-tenders/all/{n}?filter%5Bnuts%5D=167&filter%5Bstate%5D=executed"
 _DT = re.compile(r"(\d{2})\.(\d{2})\.(\d{4})(?:\s+(\d{2}):(\d{2})(?::(\d{2}))?)?")
 _BZP = re.compile(r"\d{4}/BZP\s*\d+/\d+")
 
@@ -71,17 +73,18 @@ def parse_list(html: str) -> list[dict]:
 def _next_pages(html: str, current: str) -> list[str]:
     soup = BeautifulSoup(html, "lxml")
     urls = []
-    for a in soup.select("a[href*='page=']"):
+    for a in soup.select("a[href*='page='], .pagination a[href*='/public-tenders/all/']"):
         u = urljoin(current, a["href"].replace("&amp;", "&"))
         if u not in urls and u != current:
             urls.append(u)
     return urls
 
 
-def collect(store, log=print, max_pages: int = 30):
+def collect(store, log=print, max_pages: int = 60):
     seen_rows: set[str] = set()
-    seen_urls = {LIST_URL}
-    queue = [LIST_URL]
+    # strony po kolei (1, 2, 3...) - stronicowanie pokazuje tylko kilka numerów naraz
+    queue = [LIST_URL] + [PAGE_URL.format(n=n) for n in range(2, max_pages + 1)]
+    seen_urls = set(queue)
     new = pages = 0
     while queue and pages < max_pages:
         url = queue.pop(0)

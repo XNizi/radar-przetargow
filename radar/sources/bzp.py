@@ -45,7 +45,7 @@ def _day_notices(notice_type: str, day: str):
         }
         if after:
             params["SearchAfter"] = after
-        batch = get_json(API, params=params, delay=0.8)
+        batch = get_json(API, params=params, delay=1.5, tries=6, retry_403=True)
         if not batch:
             return
         yield from batch

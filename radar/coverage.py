@@ -128,8 +128,11 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
         if system not in COLLECTED:
             continue
         src = COLLECTED[system][0]
-        if (r.get("published") or "")[:10] < started.get(src, "9"):
-            p["bzp"] -= 1  # zbieracz jeszcze nie działał
+        # zbieracze list "aktualnych" widzą tylko postępowania otwarte w chwili zbierania:
+        # liczymy przetarg, jeśli opublikowano go po starcie zbieracza albo termin ofert był jeszcze otwarty
+        st0 = started.get(src, "9")
+        if (r.get("published") or "")[:10] < st0 and (r.get("deadline") or "")[:10] < st0:
+            p["bzp"] -= 1
             continue
         eid = expected_id(purl, r)
         if eid:
