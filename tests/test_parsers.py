@@ -289,3 +289,38 @@ def test_logintrade_list():
     assert tenant("https://www.logintrade.pl") is None
     from radar.coverage import expected_id
     assert expected_id(r["url"], {}) == "lt:celestynow.logintrade.net:248590"
+
+
+def test_josephine_list():
+    from radar.sources import josephine
+    html = (FX / "josephine_list.html").read_text(encoding="utf-8")
+    rows = josephine.parse_list(html)
+    assert len(rows) == 2
+    r = rows[0]
+    assert r["id"] == "85369" and r["znak"] == "SA.270.47.2026" and r["bzp"] == "2026/BZP 00607259/01"
+    assert r["title"].startswith("Budowa kancelarii") and r["cpv"] == "45000000-7"
+    assert r["buyer"] == "PGL LP Nadleśnictwo Strzelce Opolskie" and r["country"] == "PL"
+    assert r["prog"] == "Próg zamówień od 170 000 ZŁ" and r["status"] == "Trwająca"
+    assert r["deadline"] == "2027-01-04T09:00:00"
+    assert r["url"] == "https://josephine.proebiz.com/pl/tender/85369/summary"
+    assert rows[1]["country"] == "CZ"
+    assert josephine._next_pages(html, josephine.LIST_URL)[0].endswith("page=2")
+    with tempfile.TemporaryDirectory() as d:
+        store = Store(Path(d))
+        orig = josephine.get
+        josephine.get = lambda url, **kw: html
+        try:
+            assert josephine.collect(store, log=lambda *a: None) == 1
+        finally:
+            josephine.get = orig
+        assert store.state("josephine")["pages"] == 2
+
+
+def test_clean_item_title():
+    from radar.sources.generic import clean_item_title as c
+    assert c("czytaj dalej na temat: ZAPYTANIE OFERTOWE na dowóz dzieci") == "ZAPYTANIE OFERTOWE na dowóz dzieci"
+    assert c("Zapytanie ofertowe komputery Perspektywa 3P cz2 Przejdź dalej") == "Zapytanie ofertowe komputery Perspektywa 3P cz2"
+    for bad in ["Zamówienia publiczne", "Przetargi", "Kwiecień 2021", "Plan zamówień publicznych na rok 2022",
+                "Załącznik nr 6 - Projektowane postanowienia umowy.docx", "Przejdź do mapy serwisu", "Klauzula informacyjna", ""]:
+        assert c(bad) is None, bad
+    assert c("Dostawa mebli do Przedszkola nr 5") == "Dostawa mebli do Przedszkola nr 5"

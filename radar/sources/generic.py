@@ -163,10 +163,36 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
     return sections[:10], nav, final
 
 
+_ITEM_YES = re.compile(r"zapytani|przetarg|zam[óo]wieni|og[łl]oszeni|post[ęe]powani|dostaw|us[łl]ug|robot|wykonani|"
+                       r"zakup|budow|remont|modernizac|przebudow|[śs]wiadczeni|wyposa[żz]|konkurs|zaproszeni|"
+                       r"ofert|rozeznani|sprzeda[żz]|najem|dzier[żz]aw|termomoderniz|rozbudow|opracowani|dow[óo]z|"
+                       r"catering|[żz]ywie|bud[oy]w|naprawa|odbi[óo]r|utrzymani|zimowe", re.I)
+_ITEM_NO = re.compile(r"^(przejd[źz]|poka[żz]|zobacz|wi[ęe]cej|czytaj|strona|nast[ęe]pn|poprzedni|drukuj|"
+                      r"(stycze[ńn]|luty|marzec|kwiecie[ńn]|maj|czerwiec|lipiec|sierpie[ńn]|wrzesie[ńn]|"
+                      r"pa[źz]dziernik|listopad|grudzie[ńn])\s+\d{4}$)|plan (zam[óo]wie[ńn]|post[ęe]powa[ńn])|"
+                      r"mapa (strony|serwisu)|deklaracja dost|skargi|struktura|informator|zwi[ńn] / rozwi[ńn]|"
+                      r"podcast|^\d+$|\.(pdf|docx?|xlsx?|odt|zip|rar|xml|jpe?g|png)\s*$", re.I)
+_ITEM_PREFIX = re.compile(r"^(czytaj dalej( na temat)?:?|więcej o:?)\s*", re.I)
+
+
+def clean_item_title(text: str) -> str | None:
+    """Tytuł ogłoszenia albo None, gdy link wygląda na element menu / plik / stronicowanie."""
+    t = _ITEM_PREFIX.sub("", " ".join((text or "").split())).strip(" -–»>")
+    t = re.sub(r"\s*(przejd[źz] dalej|czytaj (dalej|wi[ęe]cej)|wi[ęe]cej)\s*[»>.]*$", "", t, flags=re.I).strip()
+    # sama nazwa działu ("Zamówienia publiczne", "Przetargi") to nie ogłoszenie
+    if re.fullmatch(r"(zam[óo]wienia( publiczne)?|przetargi|zapytania ofertowe|og[łl]oszenia|post[ęe]powania)"
+                    r"( (i|oraz) [\w ]{3,30})?( \d{4})?", t, re.I):
+        return None
+    if len(t) < 12 or _ITEM_NO.search(t) or not _ITEM_YES.search(t):
+        return None
+    return t
+
+
 def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
     """Linki do pojedynczych ogłoszeń w dziale."""
     soup = BeautifulSoup(html, "lxml")
-    for tag in soup.select("nav, header, footer, script, style, noscript"):
+    for tag in soup.select("nav, header, footer, aside, script, style, noscript, .breadcrumb, .breadcrumbs, "
+                           "[class*=menu], [id*=menu], [class*=sidebar], [class*=pagination], [class*=pager]"):
         tag.decompose()
     sec_path = urlparse(page_url).path.rstrip("/")
     out, seen = [], set()
@@ -196,7 +222,9 @@ def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
                 pub = f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
             else:
                 pub = f"{m.group(4)}-{m.group(5)}-{m.group(6)}"
-        title = text if len(text) >= 20 else ctx[:200]
+        title = clean_item_title(text if len(text) >= 20 else ctx[:200])
+        if not title:
+            continue
         out.append({"url": n, "title": title, "published": pub, "under": under})
     # jeśli są linki pod adresem działu, to prawie na pewno one są ogłoszeniami
     if any(i["under"] for i in out):
