@@ -41,12 +41,12 @@ class _DSU:
         if da and db and da != db:
             return False
         na, nb = self.numbers.get(ra, set()), self.numbers.get(rb, set())
-        if na and nb and na != nb:
+        if _nums_conflict(na, nb):
             return False  # np. BIP "20/2026" i BIP "22/2026" nie mogą trafić do jednej grupy przez wspólny BZP
         # tytuł z rokiem 2024 nie może dołączyć do przetargu z terminem/publikacją w 2026
         ya, yb = self.years.get(ra, set()), self.years.get(rb, set())
-        ta = {int(y) for n in na for y in n if y.isdigit() and len(y) == 4 and y.startswith("20")}
-        tb = {int(y) for n in nb for y in n if y.isdigit() and len(y) == 4 and y.startswith("20")}
+        ta = {int(y) for y in na if y.isdigit() and len(y) == 4 and y.startswith("20")}
+        tb = {int(y) for y in nb if y.isdigit() and len(y) == 4 and y.startswith("20")}
         if (ta and yb and max(ta) < min(yb)) or (tb and ya and max(tb) < min(ya)):
             return False
         return True
@@ -112,9 +112,15 @@ _NUM = re.compile(r"\d+|\b[ivx]{1,4}\b", re.I)
 
 
 def _numbers(title) -> frozenset:
-    """Liczby i numery rzymskie z tytułu, bez numeru sprawy na początku (ZP.271.5.2026)."""
-    t = re.sub(r"^\s*[\w.\-/]*\d[\w.\-/]*\s+", "", title or "")
-    return frozenset(x.lower() for x in _NUM.findall(t))
+    """Liczby i numery rzymskie z tytułu, bez numeru sprawy na początku (ZP.271.5.2026, EZ/644/406/26)
+    i bez sygnatur w nawiasach na końcu."""
+    t = re.sub(r"\([^)]*\d[^)]*\)\s*$", "", title or "")
+    return frozenset(x.lower() for x in _NUM.findall(" ".join(_core_words(t))))
+
+
+def _nums_conflict(a: set, b: set) -> bool:
+    """Konflikt tylko gdy obie strony mają liczby i żadna nie zawiera się w drugiej."""
+    return bool(a and b and not (a <= b or b <= a))
 
 
 def _core_words(title: str) -> list[str]:
@@ -129,9 +135,10 @@ def _core_words(title: str) -> list[str]:
 def _same_title_strict(a: str, b: str) -> bool:
     """Jak same_title, ale "jeden tytuł zawiera drugi" tylko przy podobnej długości -
     "Wywóz odpadów" nie może połknąć "Wywóz odpadów z targowisk miejskich"."""
-    if not same_title(a, b):
+    ca, cb = " ".join(_core_words(a)), " ".join(_core_words(b))  # bez sygnatur na początku
+    if not same_title(ca, cb):
         return False
-    na, nb = _norm(a), _norm(b)
+    na, nb = ca, cb
     if na in nb or nb in na:
         return min(len(na), len(nb)) / max(len(na), len(nb), 1) >= 0.75
     return True
@@ -179,7 +186,7 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             dsu.deadlines[r["id"]] = {r["deadline"][:10]}
         nums = _numbers(r.get("title"))
         if nums:
-            dsu.numbers[r["id"]] = {nums}
+            dsu.numbers[r["id"]] = set(nums)
         yrs = {int(v[:4]) for v in (r.get("deadline"), r.get("published")) if v and re.match(r"20\d\d-", v)}
         if yrs:
             dsu.years[r["id"]] = yrs
@@ -229,10 +236,7 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             for b in group[i + 1:]:
                 if a["source"] == b["source"]:
                     continue  # w obrębie jednego źródła dubli przybliżeniem nie łączymy (różne części, lata, szkoły)
-                if a["source"].startswith("bip-") and b["source"].startswith("bip-"):
-                    continue
-                if _numbers(a.get("title")) != _numbers(b.get("title")) and _numbers(a.get("title")) \
-                        and _numbers(b.get("title")):
+                if _nums_conflict(set(_numbers(a.get("title"))), set(_numbers(b.get("title")))):
                     continue  # "SP1" vs "SP2", "2024" vs "2025", "etap II" vs "III" - różne sprawy
                 if not dsu.compatible(a["id"], b["id"]):
                     continue
