@@ -34,6 +34,7 @@ class _DSU:
         self.deadlines: dict[str, set] = {}
         self.numbers: dict[str, set] = {}   # zbiory liczb z tytułów (numery spraw, lata, części)
         self.years: dict[str, set] = {}     # lata terminu/publikacji członków grupy
+        self.sigs: dict[str, dict] = {}     # źródło -> sygnatury spraw (DZP/TP/108/2026) w grupie
 
     def compatible(self, a, b) -> bool:
         ra, rb = self.find(a), self.find(b)
@@ -45,10 +46,16 @@ class _DSU:
             return False  # np. BIP "20/2026" i BIP "22/2026" nie mogą trafić do jednej grupy przez wspólny BZP
         # tytuł z rokiem 2024 nie może dołączyć do przetargu z terminem/publikacją w 2026
         ya, yb = self.years.get(ra, set()), self.years.get(rb, set())
-        ta = {int(y) for y in na if y.isdigit() and len(y) == 4 and y.startswith("20")}
-        tb = {int(y) for y in nb if y.isdigit() and len(y) == 4 and y.startswith("20")}
-        if (ta and yb and max(ta) < min(yb)) or (tb and ya and max(tb) < min(ya)):
+        # rok w tytule liczymy tylko od 2015 ("Orlik 2012" to nazwa obiektu), a blokujemy dopiero,
+        # gdy jest starszy o 2+ lata od terminu/publikacji (sygnatura "2026" przy terminie w 2027 jest OK)
+        ta = {int(y) for y in na if y.isdigit() and len(y) == 4 and "2015" <= y <= "2039"}
+        tb = {int(y) for y in nb if y.isdigit() and len(y) == 4 and "2015" <= y <= "2039"}
+        if (ta and yb and max(ta) < min(yb) - 1) or (tb and ya and max(tb) < min(ya) - 1):
             return False
+        sa, sb = self.sigs.get(ra, {}), self.sigs.get(rb, {})
+        for src in set(sa) & set(sb):
+            if sa[src] and sb[src] and sa[src] != sb[src]:
+                return False  # dwie różne sygnatury z tej samej platformy = dwa różne postępowania
         return True
 
     def find(self, x):
@@ -65,6 +72,10 @@ class _DSU:
             self.deadlines[ra] = self.deadlines.get(ra, set()) | self.deadlines.pop(rb, set())
             self.numbers[ra] = self.numbers.get(ra, set()) | self.numbers.pop(rb, set())
             self.years[ra] = self.years.get(ra, set()) | self.years.pop(rb, set())
+            merged = dict(self.sigs.get(ra, {}))
+            for src, v in self.sigs.pop(rb, {}).items():
+                merged[src] = merged.get(src, set()) | v
+            self.sigs[ra] = merged
 
 
 def _bzp_no(r: dict) -> str | None:
@@ -144,6 +155,37 @@ def _same_title_strict(a: str, b: str) -> bool:
     return True
 
 
+def _signature(r: dict) -> str | None:
+    """Sygnatura sprawy z początku tytułu albo z pola numer (np. DZP/TP/108/2026, 530/2026/PN/DZP)."""
+    num = (r.get("ext") or {}).get("numer") or (r.get("ext") or {}).get("znak")
+    if num and re.search(r"\d", num):
+        return re.sub(r"\s+", "", num).upper()
+    m = re.match(r"\s*([A-Za-z]*[\w.\-]*[/.][\w.\-/]*\d[\w.\-/]*)\s", r.get("title") or "")
+    return m.group(1).upper() if m and re.search(r"\d", m.group(1)) else None
+
+
+def _words_conflict(a: str, b: str) -> bool:
+    """Każdy tytuł ma choć jedno własne, znaczące słowo, którego nie ma w drugim -> różne przedmioty."""
+    wa = {w for w in _core_words(a) if len(w) >= 4 and not w.isdigit()}
+    wb = {w for w in _core_words(b) if len(w) >= 4 and not w.isdigit()}
+    oa, ob = wa - wb, wb - wa
+    # drobne różnice odmiany ("okresowych") traktujemy łagodnie: konflikt, gdy oba mają unikalne słowa
+    return bool(oa and ob)
+
+
+def _exact_title(a: dict, b: dict) -> bool:
+    """Identyczny tytuł po normalizacji (z numerami, bez skracania), min. 25 znaków."""
+    na = re.sub(r"\s*\([^)]*\)\s*$", "", _norm(a.get("title") or ""))
+    nb = re.sub(r"\s*\([^)]*\)\s*$", "", _norm(b.get("title") or ""))
+    return len(na) >= 25 and na == nb
+
+
+def _nip(v) -> str | None:
+    """Tylko poprawny 10-cyfrowy NIP (REGON i śmieci w tym polu ignorujemy)."""
+    d = re.sub(r"\D", "", v or "")
+    return d if len(d) == 10 else None
+
+
 def _site(r: dict) -> str:
     from urllib.parse import urlparse
     return (urlparse(r.get("url") or "").hostname or "").lower()
@@ -187,6 +229,9 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
         nums = _numbers(r.get("title"))
         if nums:
             dsu.numbers[r["id"]] = set(nums)
+        sig = _signature(r)
+        if sig:
+            dsu.sigs[r["id"]] = {r["source"]: {sig}}
         yrs = {int(v[:4]) for v in (r.get("deadline"), r.get("published")) if v and re.match(r"20\d\d-", v)}
         if yrs:
             dsu.years[r["id"]] = yrs
@@ -236,6 +281,10 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             for b in group[i + 1:]:
                 if a["source"] == b["source"]:
                     continue  # w obrębie jednego źródła dubli przybliżeniem nie łączymy (różne części, lata, szkoły)
+                if (a["source"].startswith("bip-") or b["source"].startswith("bip-")) and not _exact_title(a, b):
+                    continue  # BIP-y mają wiele podobnych spraw jednego urzędu - z BIP-em łączymy tylko identyczny tytuł
+                if _words_conflict(a.get("title") or "", b.get("title") or ""):
+                    continue  # "artykułów gospodarczych" vs "artykułów łazienkowych", "Gminy Pokój" vs "Gminy Modliborzyce"
                 if _nums_conflict(set(_numbers(a.get("title"))), set(_numbers(b.get("title")))):
                     continue  # "SP1" vs "SP2", "2024" vs "2025", "etap II" vs "III" - różne sprawy
                 if not dsu.compatible(a["id"], b["id"]):
@@ -246,7 +295,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
                     continue
                 if not _same_title_strict(a.get("title") or "", b.get("title") or ""):
                     continue
-                if a.get("buyer_nip") and b.get("buyer_nip") and a["buyer_nip"] != b["buyer_nip"]:
+                na_, nb_ = _nip(a.get("buyer_nip")), _nip(b.get("buyer_nip"))
+                if na_ and nb_ and na_ != nb_:
                     continue
                 if a.get("buyer") and b.get("buyer") and not same_buyer(a["buyer"], b["buyer"]):
                     continue
