@@ -104,8 +104,11 @@ def _get_page(url: str):
     """Pobiera stronę; gdy adres z www. nie działa (częste na edupage, szkolnastrona), próbuje bez www."""
     try:
         return get(url, delay=1.0, with_url=True, timeout=30)
-    except RuntimeError:
+    except RuntimeError as e:
         p = urlparse(url)
+        if "SSL" in str(e) and url.startswith("https://"):
+            # zły / wygasły certyfikat na stronie jednostki: publiczna strona do odczytu, próbujemy zwykłego http
+            return get("http://" + url[len("https://"):], delay=1.0, with_url=True, timeout=30)
         if not (p.hostname or "").startswith("www."):
             raise
         return get(url.replace("://www.", "://", 1), delay=1.0, with_url=True, timeout=30)
