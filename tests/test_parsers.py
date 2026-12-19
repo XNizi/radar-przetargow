@@ -366,3 +366,26 @@ def test_server_group():
     assert g("bip.gaworzyce.com.pl") == "gaworzyce.com.pl"
     assert g("www.zsp1.edupage.org") == "edupage.org"
     assert g("ug.malechowo.ibip.pl") == "ibip.pl"
+
+
+def test_dedupe(tmp_path):
+    from datetime import date
+    from radar.store import Store
+    from radar import dedupe
+    st = Store(tmp_path)
+    st.upsert({"id": "bzp:1", "source": "bzp", "kind": "nowe", "title": "Dostawa mebli do SP 3 w Tychach",
+               "buyer": "Gmina Miasto Tychy", "deadline": "2099-01-10T10:00:00",
+               "ext": {"bzpNumber": "2026/BZP 00608185", "platform_url": "https://platformazakupowa.pl/transakcja/1405507"}})
+    st.upsert({"id": "pz:1405507", "source": "platformazakupowa", "kind": "nowe",
+               "title": "ZP.271.5.2026 Dostawa mebli do SP 3 w Tychach", "buyer": "Gmina Miasto Tychy",
+               "deadline": "2099-01-10T10:00:00"})
+    st.upsert({"id": "finn:x:1", "source": "finn", "kind": "nowe", "title": "Inny tytuł zupełnie",
+               "ext": {"bzp": "2026/BZP 00608185/01 z dnia 2026-11-25"}})
+    st.upsert({"id": "w1", "source": "bip-www", "kind": "nowe", "title": "Zapytanie ofertowe na dostawę papieru",
+               "url": "https://bip.a.pl/1"})
+    st.upsert({"id": "w2", "source": "bip-www", "kind": "nowe", "title": "Zapytanie ofertowe na dostawę papieru",
+               "url": "https://bip.b.pl/1"})
+    st.upsert({"id": "w3", "source": "bip-www", "kind": "nowe", "title": "Przetarg ustny na sprzedaż działki nr 5",
+               "url": "https://bip.b.pl/2"})
+    stats = dedupe.build(st, today=date(2026, 12, 19))
+    assert stats["ogloszen"] == 5 and stats["przetargow"] == 3

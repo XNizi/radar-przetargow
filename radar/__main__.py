@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 import traceback
 
-from . import buyers, coverage, cuw, digest, kpp, registry, rspo
+from . import buyers, coverage, cuw, dedupe, digest, kpp, registry, rspo
 from .sources import bk, bzp, ezamowienia, eb2b, finn, generic, josephine, logintrade, marketplanet, platformazakupowa, samorzad, sidas, ssdip, ted
 from .units import all_units
 from .store import Store
@@ -157,6 +157,10 @@ def cmd_merge(args):
         else:
             failed.append(f"brak wyniku: {d.name}")
     store.flush()
+    try:
+        dedupe.build(store, log=log)
+    except Exception:  # noqa: BLE001 - widok przetargów nie może zepsuć zapisu danych
+        traceback.print_exc()
     cov = _coverage(store)
     path = digest.write(store, summary=summary, failed=failed, coverage=cov)
     log(f"scalono: nowych {new}; zestawienie: {path}; stron BIP do dokończenia: {www_left}")
@@ -184,6 +188,11 @@ def cmd_rspo(args):
     store = Store(args.data)
     n = rspo.collect(store, state_ids=[int(x) for x in args.states.split(",")], log=log)
     log(f"RSPO: razem {n} placówek")
+    return 0
+
+
+def cmd_dedupe(args):
+    dedupe.build(Store(args.data), log=log)
     return 0
 
 
@@ -232,6 +241,8 @@ def main(argv=None):
     rs = sub.add_parser("rspo")
     rs.add_argument("--data", required=True)
     rs.add_argument("--states", default="12", help="id województw RSPO, 12 = śląskie")
+    dd = sub.add_parser("dedupe")
+    dd.add_argument("--data", required=True)
     kp = sub.add_parser("kpp")
     kp.add_argument("--data", required=True)
     sp = sub.add_parser("spis")
@@ -240,7 +251,7 @@ def main(argv=None):
     ob.add_argument("--data", required=True)
     ob.add_argument("--minutes", type=float, default=150)
     args = p.parse_args(argv)
-    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga, "spis": cmd_spis, "kpp": cmd_kpp}[args.cmd](args)
+    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga, "spis": cmd_spis, "kpp": cmd_kpp, "dedupe": cmd_dedupe}[args.cmd](args)
 
 
 if __name__ == "__main__":
