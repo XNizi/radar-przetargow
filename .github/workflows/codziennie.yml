@@ -1,5 +1,9 @@
 name: Zbieranie ogłoszeń (codziennie)
 
+# Strony BIP sprawdza 6 równoległych zadań (każde swoją część hostów, każdy serwer
+# dalej dostaje zapytania po kolei z przerwą). Reszta źródeł idzie w zadaniu "zrodla".
+# Na końcu zadanie "zapis" scala wszystko i robi jeden commit do repo z danymi.
+
 on:
   schedule:
     - cron: "23 5 * * *"   # ok. 6:23 czasu polskiego zimą
@@ -16,42 +20,100 @@ on:
       www_minutes:
         description: "Budżet czasu obserwatora stron (min)"
         required: false
-        default: "150"
+        default: "200"
 
 concurrency:
   group: dane-zbieranie
   cancel-in-progress: false
 
+env:
+  ONLY: ${{ github.event.inputs.only }}
+  REGION: ${{ github.event.inputs.region }}
+  WWW: ${{ github.event.inputs.www_minutes }}
+
 jobs:
-  collect:
+  zrodla:
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
-
-      - name: Pobierz repo z danymi
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           repository: XNizi/radar-przetargow-dane
           token: ${{ secrets.DATA_REPO_TOKEN }}
           path: dane
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-
       - run: pip install -r requirements.txt
-
-      - name: Zbieraj
+      - name: Zbieraj (bez stron BIP)
         run: |
-          ONLY="${{ github.event.inputs.only }}"
-          REGION="${{ github.event.inputs.region }}"
-          WWW="${{ github.event.inputs.www_minutes }}"
-          python -m radar collect --data dane --bip-minutes 45 --www-minutes ${WWW:-150} ${ONLY:+--only $ONLY} ${REGION:+--region $REGION}
-
-      - name: Zapisz dane
+          SRC=$(python -c "import os; from radar.__main__ import ALL; o=os.environ.get('ONLY') or ','.join(ALL); print(','.join(x for x in o.split(',') if x and x!='bip-www'))")
+          if [ -z "$SRC" ]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
+          python -m radar collect --data dane --only "$SRC" --bip-minutes 45 ${REGION:+--region $REGION} --export wynik
+      - uses: actions/upload-artifact@v4
         if: always()
+        with:
+          name: wynik-zrodla
+          path: wynik
+          retention-days: 3
+
+  strony:
+    runs-on: ubuntu-latest
+    timeout-minutes: 260
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: XNizi/radar-przetargow-dane
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: dane
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Strony BIP, część ${{ matrix.part }}
+        run: |
+          if [ -n "$ONLY" ] && [[ ",$ONLY," != *",bip-www,"* ]]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
+          python -m radar collect --data dane --only bip-www --shard ${{ matrix.part }}/6 --workers 12 \
+            --www-minutes ${WWW:-200} ${REGION:+--region $REGION} --export wynik
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wynik-strony-${{ matrix.part }}
+          path: wynik
+          retention-days: 3
+
+  zapis:
+    needs: [zrodla, strony]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: XNizi/radar-przetargow-dane
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: dane
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wynik-*
+          path: wyniki
+      - name: Scal wyniki
+        run: python -m radar merge --data dane wyniki/*
+      - name: Zapisz dane
         working-directory: dane
         run: |
           git config user.name "radar-bot"

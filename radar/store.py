@@ -32,6 +32,7 @@ class Store:
         self._index: dict[str, tuple[str, dict]] = {}
         self._dirty: set[str] = set()
         self.new_ids: list[str] = []
+        self.touched: set[str] = set()
         self._load()
 
     # ---------- ogłoszenia ----------
@@ -83,10 +84,43 @@ class Store:
             if changed:
                 cur["updated"] = ts
                 self._dirty.add(month)
+                self.touched.add(rec["id"])
             return False
         day = ts[:10]
         rec["first_seen"] = ts
         rec["updated"] = ts
+        self._index[rec["id"]] = (day, rec)
+        self._dirty.add(day)
+        self.new_ids.append(rec["id"])
+        self.touched.add(rec["id"])
+        return True
+
+    # ---------- równoległe przebiegi: eksport i scalanie ----------
+    def export(self, path) -> int:
+        """Zapisuje ogłoszenia dodane/zmienione w tym przebiegu do pliku JSONL."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8") as fh:
+            for i in sorted(self.touched):
+                fh.write(json.dumps(self._index[i][1], ensure_ascii=False) + "\n")
+        return len(self.touched)
+
+    def absorb(self, rec: dict) -> bool:
+        """Dołącza ogłoszenie z innego przebiegu (zachowuje jego first_seen). True = nowe."""
+        old = self._index.get(rec["id"])
+        if old:
+            day, cur = old
+            changed = False
+            for k, v in rec.items():
+                if k == "first_seen" or v in (None, "", []):
+                    continue
+                if cur.get(k) != v:
+                    cur[k] = v
+                    changed = True
+            if changed:
+                self._dirty.add(day)
+            return False
+        day = (rec.get("first_seen") or now_iso())[:10]
         self._index[rec["id"]] = (day, rec)
         self._dirty.add(day)
         self.new_ids.append(rec["id"])

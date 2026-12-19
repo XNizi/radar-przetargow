@@ -14,6 +14,7 @@ raportu state/bip_generic.json z opisem problemu.
 """
 import re
 import warnings
+import zlib
 
 from bs4 import XMLParsedAsHTMLWarning
 
@@ -196,10 +197,20 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
     return entry, recs
 
 
+def state_name(shard=None) -> str:
+    return f"bip_generic_{shard[0]}z{shard[1]}" if shard and shard[1] > 1 else "bip_generic"
+
+
 def collect(store, units: list[dict], log=print, budget_min: float = 120,
-            rediscover_days: int = 30, workers: int = 8):
+            rediscover_days: int = 30, workers: int = 8, shard: tuple[int, int] | None = None):
+    """shard=(i, n): ten przebieg bierze tylko co n-ty host (równoległe zadania w Actions)."""
     t0 = time.time()
-    st = store.state("bip_generic")
+    st = store.state(state_name(shard))
+    if not st and shard and shard[1] > 1:
+        # pierwszy przebieg równoległy: przejmujemy to, co już wiemy o stronach z tej części
+        old = store.state("bip_generic").get("units", {})
+        st = {"units": {k: v for k, v in old.items()
+                        if zlib.crc32((_host(k) or "").encode()) % shard[1] == shard[0]}}
     entries = st.setdefault("units", {})
     now = datetime.now(timezone.utc)
     todo, hosts = [], set()
@@ -211,11 +222,14 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
         if not h or OWN_SOURCES.search(h) or h.endswith(".bip.gov.pl") or h in hosts:
             continue
         hosts.add(h)  # jedna jednostka na host - działy znajdziemy z jej strony
+        if shard and shard[1] > 1 and zlib.crc32(h.encode()) % shard[1] != shard[0]:
+            continue
         todo.append({**u, "bip": b if "://" in b else "https://" + b})
     todo.sort(key=lambda u: u["bip"])
     cursor = st.get("cursor", 0) % max(1, len(todo))
     order = todo[cursor:] + todo[:cursor]
-    log(f"  bip-www: {len(todo)} stron, start od #{cursor}, {workers} wątków")
+    part = f" (część {shard[0] + 1} z {shard[1]})" if shard and shard[1] > 1 else ""
+    log(f"  bip-www{part}: {len(todo)} stron, start od #{cursor}, {workers} wątków")
     lock = threading.Lock()
     new = done = 0
     stop = threading.Event()
@@ -252,6 +266,6 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
     st["summary"] = {"stron": len(todo), "z_dzialami": ok,
                      "bez_dzialow": sum(1 for e in entries.values() if not e.get("sections") and not e.get("error")),
                      "bledy": sum(1 for e in entries.values() if e.get("error"))}
-    store.save_state("bip_generic", st)
+    store.save_state(state_name(shard), st)
     log(f"  bip-www: sprawdzono {done}, nowych {new}; {st['summary']}")
     return new

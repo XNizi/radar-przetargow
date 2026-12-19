@@ -209,3 +209,31 @@ def test_cuw_patterns():
     for dom in ["edukacja.czestochowa.pl", "pze-pszczyna.pl", "gzosip.jasienica.pl", "edu.strumien.pl", "sosnowiec.edu.pl"]:
         assert EMAIL_RX.search("@" + dom), dom
     assert not EMAIL_RX.search("@orzesze.pl")
+
+
+def test_export_merge(tmp_path):
+    import json
+    from radar.__main__ import main
+    from radar.store import Store
+    a, b, d = tmp_path / "a", tmp_path / "b", tmp_path / "dane"
+    for root, rid in ((a, "x1"), (b, "x2")):
+        st = Store(root)
+        st.upsert({"id": rid, "source": "bip-www", "kind": "nowe", "title": "Zakup mebli " + rid})
+        st.save_state("bip_generic_0z2" if rid == "x1" else "bzp", {"last_run": "t"})
+        st.export(root / "out" / "records.jsonl")
+        (root / "out" / "state").mkdir()
+        for f in (root / "state").glob("*.json"):
+            (root / "out" / "state" / f.name).write_bytes(f.read_bytes())
+        (root / "out" / "summary.json").write_text(json.dumps({"summary": {"bip-www": 1}, "failed": []}))
+    Store(d)
+    assert main(["merge", "--data", str(d), str(a / "out"), str(b / "out")]) == 0
+    st = Store(d)
+    assert st.has("x1") and st.has("x2")
+    assert (d / "state" / "bip_generic_0z2.json").exists() and (d / "state" / "bzp.json").exists()
+
+
+def test_shard_split():
+    import zlib
+    hosts = [f"sp{i}.example.pl" for i in range(200)]
+    parts = [[h for h in hosts if zlib.crc32(h.encode()) % 6 == i] for i in range(6)]
+    assert sum(map(len, parts)) == 200 and all(parts)

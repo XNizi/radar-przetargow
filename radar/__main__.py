@@ -5,8 +5,11 @@
     python -m radar buyers --data ../dane             # zamawiający z historii BZP
 """
 import argparse
+import json
+import shutil
 import sys
 import time
+from pathlib import Path
 import traceback
 
 from . import buyers, cuw, digest, registry, rspo
@@ -38,6 +41,7 @@ def _platforms(store):
 
 def cmd_collect(args):
     store = Store(args.data)
+    before = {f.name: f.read_bytes() for f in (store.root / "state").glob("*.json")}
     only = args.only.split(",") if args.only else ALL
     summary, failed = {}, []
     for name in only:
@@ -59,7 +63,8 @@ def cmd_collect(args):
             elif name == "ezamawiajacy":
                 n = marketplanet.collect(store, _platforms(store), log=log, budget_min=45)
             elif name == "bip-www":
-                n = generic.collect(store, all_units(store, args.region), log=log, budget_min=args.www_minutes)
+                n = generic.collect(store, all_units(store, args.region), log=log, budget_min=args.www_minutes,
+                                    workers=args.workers, shard=_shard(args.shard))
             elif name == "bip-ssdip":
                 n = ssdip.collect(store, all_units(store, args.region), log=log, budget_min=args.bip_minutes)
             else:
@@ -71,11 +76,59 @@ def cmd_collect(args):
             traceback.print_exc()
         store.flush()  # zapis po każdym źródle - awaria jednego nie kasuje reszty
         log(f"  {name}: nowych {summary.get(name, 0)} w {time.time() - t0:.0f}s")
+    if args.export:
+        # tryb równoległy: oddajemy wynik do scalenia, zestawienie zrobi krok "merge"
+        out = Path(args.export)
+        n = store.export(out / "records.jsonl")
+        (out / "state").mkdir(parents=True, exist_ok=True)
+        for f in (store.root / "state").glob("*.json"):
+            if before.get(f.name) != f.read_bytes():  # tylko stany źródeł, które ten przebieg zmienił
+                shutil.copy(f, out / "state" / f.name)
+        (out / "summary.json").write_text(json.dumps({"summary": summary, "failed": failed}), encoding="utf-8")
+        log(f"eksport: {n} ogłoszeń do {out}")
+        log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
+        return 1 if failed else 0
     path = digest.write(store, summary=summary, failed=failed)
     log(f"zestawienie: {path}")
     log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
     # błąd któregokolwiek źródła = czerwony przebieg w Actions (GitHub wysyła wtedy maila)
     return 1 if failed else 0
+
+
+def _shard(text):
+    if not text:
+        return None
+    i, n = (int(x) for x in text.split("/"))
+    return (i, n)
+
+
+def cmd_merge(args):
+    """Scala wyniki równoległych przebiegów (katalogi z --export) w repo danych."""
+    store = Store(args.data)
+    summary, failed, new = {}, [], 0
+    for d in sorted(Path(x) for x in args.inputs):
+        rec_f = d / "records.jsonl"
+        if rec_f.exists():
+            for line in rec_f.read_text(encoding="utf-8").splitlines():
+                if line.strip() and store.absorb(json.loads(line)):
+                    new += 1
+        sd = d / "state"
+        if sd.exists():
+            for f in sd.glob("*.json"):
+                shutil.copy(f, store.root / "state" / f.name)  # każdy przebieg ma swoje źródła
+        sf = d / "summary.json"
+        if sf.exists():
+            s = json.loads(sf.read_text(encoding="utf-8"))
+            for k, v in s["summary"].items():
+                summary[k] = summary.get(k, 0) + v
+            failed += [x for x in s["failed"] if x not in failed]
+        else:
+            failed.append(f"brak wyniku: {d.name}")
+    store.flush()
+    path = digest.write(store, summary=summary, failed=failed)
+    log(f"scalono: nowych {new}; zestawienie: {path}")
+    log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
+    return 0
 
 
 def cmd_registry(args):
@@ -113,6 +166,12 @@ def main(argv=None):
     c.add_argument("--bip-minutes", type=float, default=60)
     c.add_argument("--region", help="tylko jednostki z województwa, np. śląskie")
     c.add_argument("--www-minutes", type=float, default=150)
+    c.add_argument("--workers", type=int, default=8, help="wątki obserwatora stron")
+    c.add_argument("--shard", help="część stron do sprawdzenia, np. 0/6")
+    c.add_argument("--export", help="katalog na wynik do scalenia (przebiegi równoległe)")
+    m = sub.add_parser("merge")
+    m.add_argument("--data", required=True)
+    m.add_argument("inputs", nargs="+")
     r = sub.add_parser("registry")
     r.add_argument("--data", required=True)
     r.add_argument("--minutes", type=float, default=300)
@@ -127,7 +186,7 @@ def main(argv=None):
     ob.add_argument("--data", required=True)
     ob.add_argument("--minutes", type=float, default=150)
     args = p.parse_args(argv)
-    return {"collect": cmd_collect, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga}[args.cmd](args)
+    return {"collect": cmd_collect, "merge": cmd_merge, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga}[args.cmd](args)
 
 
 if __name__ == "__main__":
