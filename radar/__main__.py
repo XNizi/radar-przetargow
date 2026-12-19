@@ -175,6 +175,12 @@ def cmd_rspo(args):
     return 0
 
 
+def cmd_spis(args):
+    from .units import download_spis
+    download_spis(Store(args.data), log=log)
+    return 0
+
+
 def cmd_obsluga(args):
     store = Store(args.data)
     cuw.build(store, log=log, budget_min=args.minutes)
@@ -209,11 +215,13 @@ def main(argv=None):
     rs = sub.add_parser("rspo")
     rs.add_argument("--data", required=True)
     rs.add_argument("--states", default="12", help="id województw RSPO, 12 = śląskie")
+    sp = sub.add_parser("spis")
+    sp.add_argument("--data", required=True)
     ob = sub.add_parser("obsluga")
     ob.add_argument("--data", required=True)
     ob.add_argument("--minutes", type=float, default=150)
     args = p.parse_args(argv)
-    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga}[args.cmd](args)
+    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga, "spis": cmd_spis}[args.cmd](args)
 
 
 if __name__ == "__main__":

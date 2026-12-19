@@ -33,6 +33,9 @@ jobs:
       - name: Szkoły i przedszkola (RSPO)
         run: python -m radar rspo --data dane --states 12
 
+      - name: Spis podmiotów BIP (gov.pl)
+        run: python -m radar spis --data dane
+
       - name: CUW, ZEAS i organy prowadzące (z RSPO)
         run: python -m radar obsluga --data dane --minutes 120
 

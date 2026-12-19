@@ -64,6 +64,30 @@ def load_spis(store) -> list[dict]:
     return out
 
 
+SPIS_URL = "https://www.gov.pl/web/bip/spis"  # "Informacje o aktywnych podmiotach w BIP" (ZIP z XML)
+
+
+def download_spis(store, log=print) -> int:
+    """Pobiera aktualny spis z gov.pl i zapisuje jako registry/bip_spis.xml.gz. Zwraca liczbę podmiotów."""
+    import gzip
+    import io
+    import zipfile
+    from .http import _session
+    r = _session.get(SPIS_URL, timeout=120)
+    r.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        names = [n for n in z.namelist() if n.lower().endswith(".xml")]
+        if not names:
+            raise RuntimeError(f"w archiwum spisu nie ma pliku XML: {z.namelist()}")
+        xml = z.read(names[0])
+    n = xml.count(b"<row>")
+    if n < 5000:  # bezpiecznik: nie nadpisujemy dobrego spisu podejrzanie małym plikiem
+        raise RuntimeError(f"spis ma tylko {n} podmiotów - nie nadpisuję")
+    (store.root / "registry" / "bip_spis.xml.gz").write_bytes(gzip.compress(xml, mtime=0))
+    log(f"spis BIP: {n} podmiotów ({names[0]})")
+    return n
+
+
 def _all_units(store) -> list[dict]:
     out, seen = [], set()
     # najpierw pełny spis BIP (ma województwo z kodu TERC dla każdego podmiotu)
