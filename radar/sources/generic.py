@@ -119,7 +119,7 @@ def clean_url(u: str) -> str | None:
     if len(m) > 1:
         u = m[-1]
     u = re.sub(r"\s+", "", u)
-    u = re.sub(r"^(https?://)+", lambda mm: mm.group(0)[: mm.group(0).index("//") + 2], u)
+    u = re.sub(r"^(https?://)+", lambda mm: re.findall(r"https?://", mm.group(0))[-1], u)
     if "://" not in u:
         u = "https://" + u
     return u if urlparse(u).hostname else None
