@@ -41,8 +41,40 @@ def all_units(store, region: str | None = None) -> list[dict]:
     return out
 
 
+TERC_WOJ = {k[2:]: v for k, v in PROVINCE_CODES.items()}  # "24" -> "śląskie"
+
+
+def load_spis(store) -> list[dict]:
+    """Pełny spis podmiotów BIP (eksport XML z aplikacje.gov.pl) - registry/bip_spis.xml.gz."""
+    import gzip
+    import xml.etree.ElementTree as ET
+    p = store.root / "registry" / "bip_spis.xml.gz"
+    if not p.exists():
+        return []
+    root = ET.fromstring(gzip.decompress(p.read_bytes()))
+    out = []
+    for r in root.iter("row"):
+        url = (r.findtext("url") or "").strip()
+        if not url:
+            continue
+        terc = (r.findtext("communeTercCode/code") or "").strip()
+        out.append({"id": (r.findtext("id") or "").strip(), "name": (r.findtext("name") or "").strip(),
+                    "bip": url, "terc": terc, "wojewodztwo": TERC_WOJ.get(terc[:2]),
+                    "gmina": (r.findtext("place") or "").strip() or None})
+    return out
+
+
 def _all_units(store) -> list[dict]:
     out, seen = [], set()
+    # najpierw pełny spis BIP (ma województwo z kodu TERC dla każdego podmiotu)
+    for u in load_spis(store):
+        h = _host(u["bip"])
+        key = (h, urlparse(u["bip"] if "://" in u["bip"] else "https://" + u["bip"]).path.rstrip("/")) if h else None
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        out.append({"id": f"x{u['id']}", "name": u["name"], "nip": None, "bip": u["bip"],
+                    "wojewodztwo": u["wojewodztwo"], "gmina": u["gmina"]})
     for u in store.load_registry().values():
         h = _host(u.get("bip"))
         key = (h, urlparse(u.get("bip") or "").path.rstrip("/")) if h else None
