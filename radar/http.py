@@ -1,5 +1,6 @@
 """Wspólny klient HTTP: grzeczne tempo, ponowienia, jeden User-Agent."""
 import random
+import threading
 import time
 
 import requests
@@ -14,12 +15,18 @@ _last_call: dict[str, float] = {}
 DEFAULT_DELAY = 0.7
 
 
+_lock = threading.Lock()
+
+
 def _wait(host: str, delay: float) -> None:
-    last = _last_call.get(host, 0.0)
-    gap = time.time() - last
-    if gap < delay:
-        time.sleep(delay - gap + random.uniform(0, 0.2))
-    _last_call[host] = time.time()
+    # rezerwujemy kolejny wolny termin dla hosta pod blokadą, żeby kilka wątków
+    # nie uderzało w ten sam serwer naraz (edupage, szkolnastrona, finn itp.)
+    with _lock:
+        now = time.time()
+        slot = max(now, _last_call.get(host, 0.0) + delay + random.uniform(0, 0.2))
+        _last_call[host] = slot
+    if slot > now:
+        time.sleep(slot - now)
 
 
 def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
