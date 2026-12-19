@@ -338,3 +338,22 @@ def test_eb2b_record():
     assert tenant("https://ilot.eb2b.com.pl/open-preview-auction.html/3133/x") == "ilot.eb2b.com.pl"
     from radar.coverage import expected_id
     assert expected_id("https://ilot.eb2b.com.pl/open-preview-auction.html/3133/x", {}) == "eb2b:ilot.eb2b.com.pl:3133"
+
+
+def test_sidas_finn_records():
+    from radar.sources.sidas import record as srec
+    from radar.sources.finn import record as frec, tenant
+    o = {"id": "ab0837ea-e514-4128-8f17-e0006a554f5a", "orderedObject": "„Świadczenie usługi przewozu”.",
+         "purchaser": {"name": "Gmina Słomniki", "city": "Słomniki"}, "publicationDate": "2026-12-18T04:05:00+01:00",
+         "submissionDate": "2027-01-21T09:30:00+01:00", "referenceNumber": "RIiR.271.38.2026", "mainCpvCode": "60112000-6"}
+    r = srec(o)
+    assert r["id"] == "sidas:ab0837ea-e514-4128-8f17-e0006a554f5a" and r["deadline"] == "2027-01-21T09:30:00"
+    assert r["buyer"] == "Gmina Słomniki" and r["url"].endswith("/zamowienia/ab0837ea-e514-4128-8f17-e0006a554f5a")
+    p = {"id": "360", "internalId": "IOW.271.12.2026", "bipPublishDate": "2026-12-02T11:59:21.946Z",
+         "bzpId": "2026/BZP 00572184", "submittingOffersDeadline": "2026-12-11T10:00:00.000Z",
+         "name": "Sukcesywna dostawa artykułów żywnościowych", "type": "DOST", "mode": "PBN"}
+    f = frec("gwwreczycawielka.e-zp.finn.pl", p, "Gmina Wręczyca Wielka")
+    assert f["deadline"] == "2026-12-11T11:00:00" and f["ext"]["rodzaj"] == "Dostawy"
+    assert tenant("https://gwwreczycawielka.e-zp.finn.pl/procurements/353/procurement") == "gwwreczycawielka.e-zp.finn.pl"
+    from radar.coverage import expected_id
+    assert expected_id("https://gwwreczycawielka.e-zp.finn.pl/procurements/353/procurement", {}) == "finn:gwwreczycawielka.e-zp.finn.pl:353"

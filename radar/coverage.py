@@ -26,6 +26,8 @@ COLLECTED = {
     "logintrade": ("logintrade", 80),
     "ProEbiz (Josephine)": ("josephine", 80),
     "eb2b": ("eb2b", 80),
+    "SIDAS PZP": ("sidas", 80),
+    "finn": ("finn", 80),
 }
 _STOP = {"w", "we", "z", "i", "oraz", "na", "dla", "do", "od", "o", "po", "przez", "a", "the"}
 
@@ -77,6 +79,12 @@ def expected_id(platform_url: str, rec: dict) -> str | None:
     m = re.search(r"/zapytania_email,(\d+),", u)
     if m and h.endswith("logintrade.net"):
         return f"lt:{h}:{m.group(1)}"
+    m = re.search(r"/procurements/(\d+)", u)
+    if m and h.endswith(".e-zp.finn.pl"):
+        return f"finn:{h}:{m.group(1)}"
+    m = re.search(r"sidaspzp\.pl/zamowienia/([0-9a-f-]{36})", u)
+    if m:
+        return f"sidas:{m.group(1)}"
     m = re.search(r"open-preview-auction\.html/(\d+)", u)
     if m and h.endswith("eb2b.com.pl"):
         return f"eb2b:{h}:{m.group(1)}"

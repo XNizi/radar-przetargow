@@ -89,3 +89,29 @@ def _short_error(e: Exception) -> str:
 
 def get_json(url: str, **kw):
     return get(url, expect_json=True, **kw)
+
+
+def post_json(url: str, payload: dict, *, delay: float = DEFAULT_DELAY, tries: int = 3, timeout: int = 40):
+    """POST z JSON-em (np. publiczne GraphQL), te same zasady tempa i ponawiania co get()."""
+    host = requests.utils.urlparse(url).hostname or ""
+    err = None
+    for attempt in range(tries):
+        _wait(host, delay)
+        try:
+            r = _session.post(url, json=payload, timeout=timeout)
+            if r.status_code in (404, 410, 403) and attempt >= (0 if r.status_code != 403 else 1):
+                raise RuntimeError(f"POST {url} nie powiódł się: HTTP {r.status_code}")
+            if r.status_code in (429, 403, 502, 503, 504):
+                err = f"HTTP {r.status_code}"
+                time.sleep(min(60, 5 * (attempt + 1) ** 2))
+                continue
+            r.raise_for_status()
+            return r.json()
+        except RuntimeError:
+            raise
+        except (requests.RequestException, ValueError) as e:
+            err = _short_error(e)
+            if _permanent(e):
+                break
+            time.sleep(3 * (attempt + 1))
+    raise RuntimeError(f"POST {url} nie powiódł się: {err}")
