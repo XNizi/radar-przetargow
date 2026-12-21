@@ -79,7 +79,8 @@ def test_store_and_digest():
         assert s2.has("pz:1") and not s2.new_ids
         p = digest.write(s)
         txt = Path(p).read_text()
-        assert "Razem: **1**" in txt and "Meble" in txt
+        assert "branż: **1**" in txt and "MEBLE.md" in txt
+        assert "Meble" in (Path(d) / "digest" / "pelne" / Path(p).name).read_text()
 
 
 def test_digest_cell():
@@ -414,3 +415,39 @@ def test_wojewodztwa():
     assert p({"source": "ted", "province": "PL22"}) == "śląskie"
     assert p({"source": "ted", "province": "PLZZ"}) is None
     assert p({"source": "bip-www", "province": "Śląskie"}) == "śląskie"
+
+
+def test_meble_grupy():
+    from radar.meble import group
+    g = lambda t, c=None: group({"title": t, "cpv": c})
+    for t in ("Dostawa mebli biurowych", "Zakup puf do żłobka", "Dostawa ławek i krzeseł", "Wymiana tapicerki siedzisk",
+              "Sukcesywna dostawa krzeseł, kanap oraz foteli"):
+        assert g(t) == "meble", t
+    assert g("Dostawa stolików", "39130000-2 (Meble biurowe)") == "meble"
+    assert g("Dostawa mebli laboratoryjnych") == "wyposazenie"
+    assert g("Dostawa wyposażenia do Klubu Seniora") == "wyposazenie"
+    for t in ("Termomodernizacja szkoły w Skrzeszewie", "GAŁKA MEBLOWA INOX", "Zszywki tapicerskie", "Dostawa kanapek",
+              "Odbiór odpadów i wyposażenie PSZOK", "Dostawa wyposażenia serwerowni", "Dostawa szafy chłodniczej"):
+        assert g(t) is None, t
+
+
+def test_termin_z_tytulu_i_strona_jednostki():
+    from radar.dedupe import _site, title_deadline
+    assert title_deadline("Zapytanie. Termin składania ofert: 01.12.2026 r. godz. 24:00") == "2026-12-01"
+    assert title_deadline("Dostawa 01.12.2026") is None
+    assert _site({"url": "https://www.gov.pl/web/psse-otwock/abc"}) == "www.gov.pl/psse-otwock"
+    assert _site({"url": "https://bip.kotla.pl/Document/1"}) == "bip.kotla.pl"
+
+
+def test_meble_powtorki_i_po_terminie():
+    from radar.meble import pick
+    def t(title, dl, src, buyer="Politechnika Warszawska"):
+        return {"title": title, "deadline": dl, "buyer": buyer, "aktualny": True, "cpv": None, "province": None,
+                "zrodla": [{"source": src, "id": f"{src}:{title}", "url": "u"}]}
+    rows = [t("Dostawa mebli do pomieszczeń Wydziału Mechatroniki", "2026-12-28T09:00:00", "ted"),
+            t("WM.261.51.2026 Dostawa mebli do pomieszczeń Wydziału Mechatroniki", "2026-12-28T09:00:00", "platformazakupowa"),
+            t("AG 25/26 Dostawa mebli IV", "2026-12-28T11:00:00", "bzp"),
+            t("AG 26/26 Dostawa mebli V", "2026-12-28T12:00:00", "bzp"),
+            t("Zakup krzeseł", "2026-12-21T09:00:00", "bzp")]
+    got = [x["title"] for x in pick(rows, now="2026-12-21T21:00")["meble"]]
+    assert len(got) == 3 and "Zakup krzeseł" not in got

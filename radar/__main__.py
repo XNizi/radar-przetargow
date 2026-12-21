@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 import traceback
 
-from . import buyers, coverage, cuw, dedupe, digest, kpp, registry, rspo
+from . import buyers, coverage, cuw, dedupe, digest, kpp, registry, rspo, meble
 from .sources import bk, bzp, ezamowienia, eb2b, finn, generic, josephine, logintrade, marketplanet, platformazakupowa, samorzad, sidas, ssdip, ted
 from .units import all_units
 from .store import Store
@@ -169,6 +169,10 @@ def cmd_merge(args):
     try:
         dedupe.build(store, log=log)
     except Exception:  # noqa: BLE001 - widok przetargów nie może zepsuć zapisu danych
+        traceback.print_exc()
+    try:
+        meble.write(store, log=log)
+    except Exception:  # noqa: BLE001
         traceback.print_exc()
     cov = _coverage(store)
     path = digest.write(store, summary=summary, failed=failed, coverage=cov)

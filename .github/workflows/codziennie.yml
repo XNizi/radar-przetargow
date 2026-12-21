@@ -1,4 +1,5 @@
 name: Zbieranie ogłoszeń (codziennie)
+run-name: "${{ (github.event.inputs.only || github.event.inputs.region) && 'Zbieranie częściowe' || 'Zbieranie pełne' }}"
 
 # Strony BIP: 18 równoległych zadań (limit GitHuba: 20 naraz; pozostałe 2 to "zrodla" i "ezamawiajacy") (każde swoją część hostów, każdy serwer
 # dalej dostaje zapytania po kolei z przerwą). Reszta źródeł idzie w zadaniu "zrodla".
@@ -6,7 +7,12 @@ name: Zbieranie ogłoszeń (codziennie)
 
 on:
   schedule:
-    - cron: "23 5 * * *"   # ok. 6:23 czasu polskiego zimą
+    # GitHub odpala harmonogram nawet 5-8 h po czasie, więc próbujemy kilka razy w nocy.
+    # Zadanie "start" przepuszcza tylko pierwszą próbę na dobę, reszta kończy się po kilku sekundach.
+    - cron: "17 20 * * *"
+    - cron: "17 23 * * *"
+    - cron: "17 2 * * *"
+    - cron: "23 5 * * *"
   workflow_dispatch:
     inputs:
       only:
@@ -29,6 +35,10 @@ on:
         description: "Ile dni wstecz pobrać BZP/TED (domyślnie 2, max 14)"
         required: false
         default: "2"
+      budzik:
+        description: "1 = wywołanie z zewnętrznego budzika (pomija, gdy dziś już zebrano)"
+        required: false
+        default: "0"
 
 concurrency:
   group: dane-zbieranie
@@ -41,7 +51,34 @@ env:
   BZP_DAYS: ${{ github.event.inputs.bzp_days }}
 
 jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      go: ${{ steps.s.outputs.go }}
+    steps:
+      - id: s
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTO: ${{ github.event_name == 'schedule' || github.event.inputs.budzik == '1' }}
+        run: |
+          GO=1
+          if [ "$AUTO" = "true" ]; then
+            SINCE=$(date -u -d '14 hours ago' +%FT%TZ)
+            # pełny, udany przebieg trwający ponad 15 min (krótsze to pominięte próby)
+            N=$(gh api "repos/${{ github.repository }}/actions/workflows/codziennie.yml/runs?per_page=50&created=%3E%3D$SINCE" \
+              --jq '[.workflow_runs[] | select(.id != ${{ github.run_id }} and .display_title == "Zbieranie pełne"
+                     and .conclusion == "success"
+                     and ((.updated_at | fromdateiso8601) - (.run_started_at | fromdateiso8601)) > 900)] | length') || N=0
+            if [ "${N:-0}" -gt 0 ]; then GO=0; echo "Pełne zbieranie już było w ostatnich 14 h - pomijam"; fi
+          fi
+          echo "go=$GO" >> "$GITHUB_OUTPUT"
+
   zrodla:
+    needs: start
+    if: needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:
@@ -69,6 +106,8 @@ jobs:
           retention-days: 3
 
   ezamawiajacy:
+    needs: start
+    if: needs.start.outputs.go == '1'
     # ok. 1000 zamawiających na jednym serwerze - pytamy po kolei, więc osobne zadanie z dłuższym czasem
     runs-on: ubuntu-latest
     timeout-minutes: 200
@@ -96,6 +135,8 @@ jobs:
           retention-days: 3
 
   strony:
+    needs: start
+    if: needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 260
     strategy:
@@ -127,8 +168,8 @@ jobs:
           retention-days: 3
 
   zapis:
-    needs: [zrodla, ezamawiajacy, strony]
-    if: always()
+    needs: [start, zrodla, ezamawiajacy, strony]
+    if: always() && needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
     permissions:
       actions: write

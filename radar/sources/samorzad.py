@@ -152,9 +152,9 @@ def parse_detail(html: str) -> dict:
     return info
 
 
-def _record(unit: dict, href: str, title: str, det: dict) -> dict:
+def _record(unit: dict, href: str, title: str, det: dict, baseline: bool = False) -> dict:
     hint = " ".join(filter(None, [det.get("rodzaj ogłoszenia"), det.get("status zamówienia")]))
-    kind = classify_title(det.get("title") or title, hint)
+    kind = classify_title(title or det.get("title"), hint)
     status = (det.get("status zamówienia") or "").lower()
     if kind == "nowe" and status in ("zakończone", "anulowane"):
         kind = "wynik"
@@ -162,7 +162,8 @@ def _record(unit: dict, href: str, title: str, det: dict) -> dict:
         "id": "gov:" + urlparse(href).path,
         "source": "bip-govpl",
         "kind": kind,
-        "title": det.get("title") or title,
+        # tytuł z listy: na karcie pierwszym nagłówkiem bywa "Materiały" (nazwa bloku z plikami)
+        "title": title or det.get("title"),
         "buyer": unit.get("name"),
         "buyer_nip": unit.get("nip"),
         "city": unit.get("gmina") or unit.get("city"),
@@ -171,9 +172,10 @@ def _record(unit: dict, href: str, title: str, det: dict) -> dict:
         "deadline": _pl_date(det.get("data zakończenia")),
         "url": href,
         "docs_url": href,
-        "ext": {k: v for k, v in det.items() if k in ("status zamówienia", "rodzaj ogłoszenia",
-                                                      "tryb zamówienia", "numer zamówienia",
-                                                      "opis zamówienia", "has_files")},
+        "ext": {**{k: v for k, v in det.items() if k in ("status zamówienia", "rodzaj ogłoszenia",
+                                                         "tryb zamówienia", "numer zamówienia",
+                                                         "opis zamówienia", "has_files")},
+                **({"baseline": True} if baseline else {})},
     }
 
 
@@ -207,9 +209,13 @@ def collect(store, units: list[dict], log=print, rediscover_days: int = 30,
         try:
             age = (now - _ts(entry["found"])).days if entry.get("found") else 999
             if age >= rediscover_days:
-                entry = {"urls": discover_lists(base), "found": now.isoformat()[:19]}
+                entry = {"urls": discover_lists(base), "found": now.isoformat()[:19],
+                         "visited": entry.get("visited") or []}
                 lists[base] = entry
+            visited = entry.setdefault("visited", [])
             for list_url in entry.get("urls") or []:
+                # pierwsza wizyta na liście = stan zastany, nie nowości (data publikacji i tak rozstrzyga, gdy jest)
+                first = list_url not in visited
                 html = get(list_url, params={"page": 1, "size": 25}, delay=1.0)
                 for href, title in parse_list(html, base)[:per_list]:
                     nid = "gov:" + urlparse(href).path
@@ -222,8 +228,10 @@ def collect(store, units: list[dict], log=print, rediscover_days: int = 30,
                         if href not in entry["urls"]:
                             entry["urls"].append(href)
                         continue
-                    if store.upsert(_record(u, href, title, parse_detail(page))):
+                    if store.upsert(_record(u, href, title, parse_detail(page), baseline=first)):
                         new += 1
+                if first:
+                    visited.append(list_url)
         except RuntimeError as e:
             errors += 1
             entry["error"] = str(e)[:200]

@@ -208,8 +208,32 @@ def province_name(r: dict) -> str | None:
 
 
 def _site(r: dict) -> str:
+    """Strona jednego zamawiającego. Na portalach wspólnych (gov.pl/web/<jednostka>, abip.pl/<jednostka>)
+    sam host to tysiące jednostek, więc dokładamy pierwszy człon ścieżki."""
     from urllib.parse import urlparse
-    return (urlparse(r.get("url") or "").hostname or "").lower()
+    p = urlparse(r.get("url") or "")
+    h = (p.hostname or "").lower()
+    parts = [x for x in p.path.split("/") if x]
+    if h in ("www.gov.pl", "gov.pl", "samorzad.gov.pl"):
+        return h + "/" + "/".join(parts[1:2])
+    if h in ("www.biuletyn.abip.pl", "biuletyn.abip.pl"):
+        return h + "/" + "/".join(parts[:1])
+    return h
+
+
+_TITLE_DEADLINE = re.compile(r"termin\w*(?:\s+[a-ząćęłńóśźż]+){0,3}\s*:?\s*(?:do\s+)?(?:dnia\s+)?"
+                             r"(\d{1,2})[.\-/](\d{1,2})[.\-/](20\d\d)", re.I)
+
+
+def title_deadline(title: str | None) -> str | None:
+    """BIP-y bez pola z terminem często mają go w tytule: '... Termin składania ofert: 01.12.2026 r.'"""
+    m = _TITLE_DEADLINE.search(title or "")
+    if not m:
+        return None
+    try:
+        return date(int(m[3]), int(m[2]), int(m[1])).isoformat()
+    except ValueError:
+        return None
 
 
 def _current(members, deadline, today: date, site_first: dict) -> bool:
@@ -340,7 +364,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
     for members in clusters.values():
         members.sort(key=lambda r: (rank.get(r["source"], 99), r["id"]))
         main = members[0]
-        deadline = next((m["deadline"] for m in members if m.get("deadline")), None)
+        deadline = next((m["deadline"] for m in members if m.get("deadline")), None) or \
+            next((d for d in (title_deadline(m.get("title")) for m in members) if d), None)
         out.append({
             "id": main["id"], "title": main.get("title"),
             "buyer": next((m["buyer"] for m in members if m.get("buyer")), None),

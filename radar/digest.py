@@ -1,5 +1,7 @@
 """Dzienne zestawienie nowych ogłoszeń (Markdown w repo z danymi)."""
-from datetime import date, datetime
+import gzip
+import json
+from datetime import date
 
 SOURCE_NAMES = {
     "bzp": "Biuletyn Zamówień Publicznych",
@@ -25,10 +27,22 @@ def _open(rec: dict, today: str) -> bool:
     return not dl or dl >= today
 
 
+def _current_ids(store) -> set[str] | None:
+    """Id ogłoszeń, które widok po deduplikacji uznał za aktualne (bez staroci zebranych pierwszy raz)."""
+    p = store.root / "views" / "przetargi.jsonl.gz"
+    if not p.exists():
+        return None
+    with gzip.open(p, "rt", encoding="utf-8") as fh:
+        return {z["id"] for t in map(json.loads, fh) if t["aktualny"] for z in t["zrodla"]}
+
+
 def write(store, filters=None, summary=None, failed=None, coverage=None) -> str:
     today = date.today().isoformat()
     recs = [r for r in store.new_records() if r["kind"] == "nowe" and _open(r, today)
             and not (r.get("ext") or {}).get("baseline")]
+    current = _current_ids(store)
+    if current is not None:
+        recs = [r for r in recs if r["id"] in current]
     # to samo postępowanie z BZP i z listy platformy e-Zamówienia pokazujemy raz
     bzp_tenders = {(r.get("ext") or {}).get("tenderId") for r in recs if r["source"] == "bzp"}
     recs = [r for r in recs if not (r["source"] == "ezamowienia"
@@ -37,7 +51,8 @@ def write(store, filters=None, summary=None, failed=None, coverage=None) -> str:
         recs = [r for r in recs if filters(r)]
     recs.sort(key=lambda r: (r["source"], r.get("deadline") or "9999"))
     lines = [f"# Nowe ogłoszenia {today}", "",
-             f"Razem: **{len(recs)}** (wszystkie nowe publikacje z dziś; wyniki, unieważnienia i zmiany pominięte).", ""]
+             f"Nowych i aktualnych ze wszystkich branż: **{len(recs)}**.", "",
+             "- [Lista dla firmy meblowej](../MEBLE.md)", f"- [Pełna lista z dziś](pelne/{today}.md)", ""]
     if summary is not None or failed:
         lines += ["## Stan źródeł", "", "| Źródło | Nowych rekordów | Stan |", "|---|---|---|"]
         for src in list(summary or {}) + [f for f in (failed or []) if f not in (summary or {})]:
@@ -47,17 +62,20 @@ def write(store, filters=None, summary=None, failed=None, coverage=None) -> str:
     if coverage:
         from .coverage import markdown
         lines += markdown(coverage)
+    full = [f"# Wszystkie nowe ogłoszenia {today}", ""]
     by_src: dict[str, list[dict]] = {}
     for r in recs:
         by_src.setdefault(r["source"], []).append(r)
     for src, items in by_src.items():
-        lines += [f"## {SOURCE_NAMES.get(src, src)} ({len(items)})", "",
+        full += [f"## {SOURCE_NAMES.get(src, src)} ({len(items)})", "",
                   "| Termin | Tytuł | Zamawiający | Miejscowość |", "|---|---|---|---|"]
         for r in items:
             dl = (r.get("deadline") or "")[:16].replace("T", " ")
             title = _cell(r["title"], 180)
-            lines.append(f"| {dl} | [{title}]({r['url']}) | {_cell(r.get('buyer'), 80)} | {_cell(r.get('city'), 40)} |")
-        lines.append("")
+            full.append(f"| {dl} | [{title}]({r['url']}) | {_cell(r.get('buyer'), 80)} | {_cell(r.get('city'), 40)} |")
+        full.append("")
+    (store.root / "digest" / "pelne").mkdir(parents=True, exist_ok=True)
+    (store.root / "digest" / "pelne" / f"{today}.md").write_text("\n".join(full), encoding="utf-8")
     path = store.root / "digest" / f"{today}.md"
     path.write_text("\n".join(lines), encoding="utf-8")
     return str(path)
