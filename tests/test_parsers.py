@@ -510,3 +510,13 @@ def test_ten_sam_przetarg_inaczej_zapisany():
     assert s(a, b)
     assert not s(a, {**b, "deadline": "2027-01-08T10:00:00"})
     assert not s(a, {**b, "deadline": None, "buyer": "Gmina Rajcza"})
+
+
+def test_czas_polski_i_przedluzony_termin():
+    from radar.czas import utc_to_pl
+    from radar.dedupe import latest_deadline as d
+    assert utc_to_pl("2026-12-28T09:00:00Z") == "2026-12-28T10:00:00"
+    assert utc_to_pl("2026-07-01T08:00:00") == "2026-07-01T10:00:00"  # latem dwie godziny
+    assert utc_to_pl("2026-12-28") == "2026-12-28" and utc_to_pl(None) is None
+    assert d([{"deadline": "2027-01-08T08:30:00"}, {"deadline": "2027-01-28T08:30:00"}]) == "2027-01-28T08:30:00"
+    assert d([{"deadline": "2027-01-08"}, {"deadline": "2027-01-08T10:00:00"}]) == "2027-01-08T10:00:00"

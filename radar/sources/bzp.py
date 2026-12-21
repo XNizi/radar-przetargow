@@ -7,6 +7,7 @@ import re
 from datetime import date, timedelta
 
 from ..classify import BZP_KIND
+from ..czas import utc_to_pl
 from ..http import get_json
 
 API = "https://ezamowienia.gov.pl/mo-board/api/v1/notice"
@@ -67,11 +68,11 @@ def _record(n: dict) -> dict:
         "city": n.get("organizationCity"),
         "province": n.get("organizationProvince"),
         "cpv": n.get("cpvCode") or None,
-        "published": (n.get("publicationDate") or "")[:19] or None,
-        "deadline": (n.get("submittingOffersDate") or "")[:19] or None,
+        "published": utc_to_pl(n.get("publicationDate")),
+        "deadline": utc_to_pl(n.get("submittingOffersDate")),
         "url": NOTICE_URL.format(n["objectId"]),
         "docs_url": TENDER_URL.format(tender) if tender else None,
-        "ext": {
+        "ext": {"czas": "PL", 
             "noticeType": n.get("noticeType"),
             "bzpNumber": n.get("bzpNumber"),
             "noticeNumber": n.get("noticeNumber"),

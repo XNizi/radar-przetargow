@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 import traceback
 
-from . import buyers, coverage, cuw, dedupe, digest, kpp, registry, rspo, meble
+from . import buyers, coverage, cuw, czas, dedupe, digest, kpp, registry, rspo, meble
 from .sources import bk, bzp, ezamowienia, eb2b, finn, generic, josephine, logintrade, marketplanet, platformazakupowa, samorzad, sidas, ssdip, ted
 from .units import all_units
 from .store import Store
@@ -172,6 +172,7 @@ def cmd_merge(args):
             www_left += s.get("www_left", 0)
         else:
             failed.append(f"brak wyniku: {d.name}")
+    czas.fix_old(store)
     store.flush()
     try:
         dedupe.build(store, log=log)

@@ -207,6 +207,18 @@ def province_name(r: dict) -> str | None:
     return v if v in _TERC.values() else None
 
 
+def latest_deadline(members: list[dict]) -> str | None:
+    """Najpóźniejszy termin z całej grupy: zamawiający przedłuża go na platformie, a w ogłoszeniu BZP zostaje stary.
+    Przy tym samym dniu wybieramy wpis z godziną (TED podaje samą datę)."""
+    ds = [m["deadline"].replace(" ", "T") for m in members if m.get("deadline")]
+    if not ds:
+        return None
+    day = max(d[:10] for d in ds)
+    same = [d for d in ds if d[:10] == day]
+    timed = [d for d in same if len(d) >= 16 and d[11:16] != "00:00"]
+    return max(timed) if timed else same[0]
+
+
 def _site(r: dict) -> str:
     """Strona jednego zamawiającego. Na portalach wspólnych (gov.pl/web/<jednostka>, abip.pl/<jednostka>)
     sam host to tysiące jednostek, więc dokładamy pierwszy człon ścieżki."""
@@ -364,7 +376,7 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
     for members in clusters.values():
         members.sort(key=lambda r: (rank.get(r["source"], 99), r["id"]))
         main = members[0]
-        deadline = next((m["deadline"] for m in members if m.get("deadline")), None) or \
+        deadline = latest_deadline(members) or \
             next((d for d in (title_deadline(m.get("title")) for m in members) if d), None)
         out.append({
             "id": main["id"], "title": main.get("title"),

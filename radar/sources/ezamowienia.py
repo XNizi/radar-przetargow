@@ -6,6 +6,7 @@ Sortujemy po dacie wszczęcia malejąco i idziemy, aż dojdziemy do starszych ni
 from datetime import datetime, timedelta, timezone
 
 from ..classify import classify_title
+from ..czas import utc_to_pl
 from ..http import get_json
 
 API = "https://ezamowienia.gov.pl/mp-readmodels/api/Search/SearchTenders"
@@ -21,11 +22,12 @@ def _record(t: dict) -> dict:
         "buyer": t.get("organizationName"),
         "city": t.get("organizationCity"),
         "province": t.get("organizationProvince"),
-        "published": (t.get("initiationDate") or "")[:19] or None,
-        "deadline": (t.get("submissionOffersDate") or "")[:19] or None,
+        "published": utc_to_pl(t.get("initiationDate")),
+        "deadline": utc_to_pl(t.get("submissionOffersDate")),
         "url": TENDER_URL.format(t["objectId"]),
         "docs_url": TENDER_URL.format(t["objectId"]),
         "ext": {
+            "czas": "PL",
             "bzpNumber": t.get("bzpNumber"),
             "tenderType": t.get("tenderType"),
             "tenderState": t.get("tenderState"),
