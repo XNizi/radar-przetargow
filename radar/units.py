@@ -159,6 +159,20 @@ def _all_units(store) -> list[dict]:
             seen.add(key)
             out.append({"id": f"b{b['key']}", "name": b.get("name"), "nip": b["key"],
                         "bip": url, "wojewodztwo": b.get("province"), "gmina": b.get("city")})
+        # strona przetargów podana w ogłoszeniach, inna niż www (np. zamowienia.szpitalciechanow.com.pl)
+        st = store.state("systemy")
+        hosts = {(k[0] or "").removeprefix("www.") for k in seen}
+        for line in p.read_text(encoding="utf-8").splitlines():
+            b = json.loads(line) if line.strip() else {}
+            url = b.get("platform") or ""
+            url = url if "://" in url else "https://" + url
+            h = _host(url)
+            e = st.get(h or "")
+            if not e or e.get("system") or e.get("error") or h.removeprefix("www.") in hosts:
+                continue
+            hosts.add(h.removeprefix("www."))
+            out.append({"id": f"p{b['key']}", "name": b.get("name"), "nip": b["key"],
+                        "bip": url, "wojewodztwo": b.get("province"), "gmina": b.get("city")})
     # jednostki obsługujące szkoły (CUW, ZEAS...) i strony organów prowadzących
     p = store.root / "registry" / "obsluga.jsonl"
     if p.exists():

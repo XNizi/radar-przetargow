@@ -30,6 +30,7 @@ def tenant(url: str) -> tuple[str, str | None] | None:
     """(host, slug) z adresu platformy zamawiającego."""
     if not url:
         return None
+    url = url.replace("ą", "a")  # literówka z ogłoszeń: "ezamawiający.pl"
     p = urlparse(url if "://" in url else "https://" + url)
     h = (p.hostname or "").lower()
     if h.startswith("www."):

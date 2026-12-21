@@ -21,6 +21,8 @@ _session.headers.update({
     "Accept-Language": "pl-PL,pl;q=0.9",
 })
 _last_call: dict[str, float] = {}
+# serwery, o których wiemy (radar/systemy.py), że mają niepełny łańcuch certyfikatu; czytamy z nich tylko publiczne listy
+WEAK_CERT: set[str] = set()
 
 # minimalna przerwa między zapytaniami do tego samego hosta (sekundy)
 DEFAULT_DELAY = 0.7
@@ -66,7 +68,7 @@ def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
     for attempt in range(tries):
         _wait(host, delay)
         try:
-            r = _session.get(url, params=params, timeout=timeout, **({} if verify else {"verify": False}))
+            r = _session.get(url, params=params, timeout=timeout, **({} if verify and host not in WEAK_CERT else {"verify": False}))
             if r.status_code in (404, 410):
                 # strony nie ma - ponawianie nic nie da
                 raise RuntimeError(f"GET {url} nie powiódł się: HTTP {r.status_code}")
@@ -147,7 +149,7 @@ def post_json(url: str, payload: dict, *, delay: float = DEFAULT_DELAY, tries: i
     for attempt in range(tries):
         _wait(host, delay)
         try:
-            r = _session.post(url, json=payload, timeout=timeout)
+            r = _session.post(url, json=payload, timeout=timeout, **({"verify": False} if host in WEAK_CERT else {}))
             if r.status_code in (404, 410, 403) and attempt >= (0 if r.status_code != 403 else 1):
                 raise RuntimeError(f"POST {url} nie powiódł się: HTTP {r.status_code}")
             if r.status_code in (429, 403, 502, 503, 504):

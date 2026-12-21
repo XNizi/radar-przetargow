@@ -576,3 +576,19 @@ def test_pzp_i_asystent_rekordy(tmp_path):
     got = own(st, "finn", [("https://e-zp.pawlowice.pl/procurements/5/x", {"name": "Gmina Pawłowice", "key": "1"})])
     assert got["e-zp.pawlowice.pl"]["buyer"] == "Gmina Pawłowice"
     assert expected_id("https://e-zp.pawlowice.pl/procurements/5/x", {}) == "finn:e-zp.pawlowice.pl:5"
+
+
+def test_strona_przetargow_spoza_listy(tmp_path):
+    import json
+    from radar.sources.marketplanet import tenant
+    from radar.store import Store
+    from radar.units import all_units
+    st = Store(tmp_path)
+    (tmp_path / "registry").mkdir(exist_ok=True)
+    rows = [{"key": "1", "name": "Szpital", "www": "https://szpital.pl", "platform": "https://zamowienia.szpital-x.pl/"},
+            {"key": "2", "name": "Gmina", "www": "https://gmina.pl", "platform": "https://pzp.gmina.pl"}]
+    (tmp_path / "registry" / "buyers.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+    st.save_state("systemy", {"zamowienia.szpital-x.pl": {"sprawdzone": "2026-12-21"},
+                              "pzp.gmina.pl": {"system": "pzp", "host": "pzp.gmina.pl"}})
+    assert [u["bip"] for u in all_units(st)] == ["https://szpital.pl", "https://gmina.pl", "https://zamowienia.szpital-x.pl/"]
+    assert tenant("https://zus.ezamawiający.pl/")[0] == "zus.ezamawiajacy.pl"

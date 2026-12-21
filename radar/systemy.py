@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from urllib.parse import urlparse
 
-from .http import get
+from .http import WEAK_CERT, get
 
 NAMES = {"marketplanet": "ezamawiajacy.pl (Marketplanet)", "finn": "finn", "eb2b": "eb2b",
          "pzp": "PZP (ZETO)", "asystent": "Asystent Postępowania"}
@@ -50,6 +50,7 @@ def _check(host: str, url: str) -> dict:
                 if "SSL" not in str(e):
                     raise
                 html, final = get(u, delay=1.0, tries=1, timeout=25, with_url=True, verify=False)
+                out["slaby_cert"] = True
         except RuntimeError as e:
             out["error"] = str(e)[-120:]
             continue
@@ -77,6 +78,7 @@ def refresh(store, urls: list[str], log=print) -> int:
         for h, r in zip(todo, ex.map(lambda x: _check(*x), todo.items())):
             st[h] = r
             n += bool(r.get("system"))
+    WEAK_CERT.update(e["host"] for e in st.values() if e.get("slaby_cert") and e.get("host"))
     store.save_state("systemy", st)
     log(f"  systemy: nowych adresów {len(todo)}, rozpoznanych {n}; razem {sum(1 for e in st.values() if e.get('system'))}")
     return n
