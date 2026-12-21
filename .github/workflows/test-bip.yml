@@ -30,8 +30,12 @@ jobs:
         run: |
           mkdir -p wynik
           if [ "$TRYB" = "dump" ]; then python -m radar.diag_dump dane "$N" wynik; else python -m radar.diag_bip dane "$N" | tee wynik/test.log; fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: diag
-          path: wynik
-          retention-days: 3
+      - name: Zrzut na tymczasową gałąź prywatnego repo danych
+        if: github.event.inputs.tryb == 'dump'
+        run: |
+          gzip -9 wynik/dump.jsonl
+          cp wynik/dump.jsonl.gz dane/
+          cd dane
+          git config user.name "radar-bot"; git config user.email "radar-bot@users.noreply.github.com"
+          git checkout --orphan diag-dump && git rm -rfq --cached . && git add -f dump.jsonl.gz
+          git commit -qm "zrzut diagnostyczny (tymczasowy)" && git push -f origin diag-dump
