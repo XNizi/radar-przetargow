@@ -18,6 +18,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 
 from .coverage import _norm, _tokens, expected_id, same_buyer, same_title
+from .match import Matcher
 
 PRIORITY = ["bzp", "ezamowienia", "platformazakupowa", "ezamawiajacy", "logintrade", "eb2b", "josephine",
             "sidas", "finn", "ted", "bk", "bip-govpl", "bip-ssdip", "bip-www"]
@@ -36,16 +37,19 @@ class _DSU:
         self.years: dict[str, set] = {}     # lata terminu/publikacji członków grupy
         self.sigs: dict[str, dict] = {}     # źródło -> sygnatury spraw (DZP/TP/108/2026) w grupie
 
-    def compatible(self, a, b) -> bool:
+    def compatible(self, a, b, strict: bool = True) -> bool:
+        """strict=False: dla par z modelu - termin mógł zostać przedłużony, a liczby w tytule model już ocenił."""
         ra, rb = self.find(a), self.find(b)
         da, db = self.deadlines.get(ra, set()), self.deadlines.get(rb, set())
-        if da and db and da != db:
+        if strict and da and db and da != db:
             return False
         na, nb = self.numbers.get(ra, set()), self.numbers.get(rb, set())
-        if _nums_conflict(na, nb):
+        if strict and _nums_conflict(na, nb):
             return False  # np. BIP "20/2026" i BIP "22/2026" nie mogą trafić do jednej grupy przez wspólny BZP
         # tytuł z rokiem 2024 nie może dołączyć do przetargu z terminem/publikacją w 2026
         ya, yb = self.years.get(ra, set()), self.years.get(rb, set())
+        if not strict and da & db:
+            ya = yb = set()  # ten sam dzień terminu: rok w tytule ("szkody z 2024 r.") niczego nie wyklucza
         # rok w tytule liczymy tylko od 2015 ("Orlik 2012" to nazwa obiektu), a blokujemy dopiero,
         # gdy jest starszy o 2+ lata od terminu/publikacji (sygnatura "2026" przy terminie w 2027 jest OK)
         ta = {int(y) for y in na if y.isdigit() and len(y) == 4 and "2015" <= y <= "2039"}
@@ -214,9 +218,22 @@ def latest_deadline(members: list[dict]) -> str | None:
     if not ds:
         return None
     day = max(d[:10] for d in ds)
+    official = [m["deadline"][:10] for m in members if m.get("deadline") and m.get("source") in ("bzp", "ted")]
+    if official:
+        # przesunięcie o ponad 30 dni jest podejrzane (eB2B podaje czasem koniec etapu, nie termin ofert) -
+        # bezpieczniej pokazać termin z ogłoszenia; drugi termin i tak trafia do pola termin_inny
+        top = max(official)
+        if (date.fromisoformat(day) - date.fromisoformat(top)).days > 30:
+            day = top
     same = [d for d in ds if d[:10] == day]
     timed = [d for d in same if len(d) >= 16 and d[11:16] != "00:00"]
     return max(timed) if timed else same[0]
+
+
+def other_deadline(members: list[dict], shown: str | None) -> str | None:
+    """Inny dzień terminu podany przez któreś źródło (najpóźniejszy z pozostałych) - do sprawdzenia przed ofertą."""
+    o = {m["deadline"][:10] for m in members if m.get("deadline")} - {(shown or "")[:10]}
+    return max(o) if o else None
 
 
 def _site(r: dict) -> str:
@@ -318,10 +335,21 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             dsu.union(r["id"], eid)
             linked += 1
 
-    # 4. przybliżenie: kandydaci z tym samym dniem terminu albo tym samym początkiem tytułu
+    # 4. model (radar/match.py): te same przetargi zapisane inaczej, także z terminem przedłużonym na platformie
     since = (today - timedelta(days=fuzzy_days)).isoformat()
     pool = [r for r in recs if (r.get("published") or r.get("first_seen") or "")[:10] >= since
             or (r.get("deadline") or "")[:10] >= today.isoformat()]
+    modeled, doubt = 0, []
+    matcher = Matcher(recs)
+    if matcher.model:
+        sure, doubt = matcher.links([r["id"] for r in pool], matcher.model["prog"], matcher.model["margines"],
+                                      group=dsu.find, threshold_same=matcher.model["prog_ten_sam_termin"])
+        for _, a, b in sure:
+            if dsu.find(a) != dsu.find(b) and dsu.compatible(a, b, strict=False):
+                dsu.union(a, b)
+                modeled += 1
+
+    # 5. reguły: identyczne tytuły itp. (zostają jako uzupełnienie modelu)
     blocks: dict[str, list[dict]] = defaultdict(list)
     for r in pool:
         words = _core_words(r.get("title") or "")
@@ -386,10 +414,12 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             "cpv": next((m["cpv"] for m in members if m.get("cpv")), None),
             "published": min((m["published"] for m in members if m.get("published")), default=None),
             "deadline": deadline,
+            "termin_inny": other_deadline(members, deadline),
             "first_seen": min((m.get("first_seen") or "9") for m in members),
             "baseline": all((m.get("ext") or {}).get("baseline") for m in members),
             "bzp": next((k for k in map(_bzp_no, members) if k), None),
-            "aktualny": _current(members, deadline, today, site_first),
+            "aktualny": _current(members, max(filter(None, (deadline, other_deadline(members, deadline))), default=None),
+                                 today, site_first),
             "zrodla": [{"source": m["source"], "id": m["id"], "url": m.get("url")} for m in members],
         })
     out.sort(key=lambda t: (t.get("deadline") or "", t["id"]))
@@ -400,7 +430,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
     multi = sum(1 for t in out if len(t["zrodla"]) > 1)
     stats = {"ogloszen": len(recs), "przetargow": len(out), "zlaczone_z_kilku_zrodel": multi,
              "aktualnych": sum(1 for t in out if t["aktualny"]),
-             "laczen": {"numer_bzp_lub_ocds": hard, "adres_platformy": linked, "przyblizenie": fuzzy}}
+             "laczen": {"numer_bzp_lub_ocds": hard, "adres_platformy": linked, "model": modeled, "reguly": fuzzy},
+             "watpliwych_par": len(doubt)}
     store.save_state("dedupe", stats)
     log(f"dedupe: {len(recs)} ogłoszeń -> {len(out)} przetargów ({multi} z kilku źródeł), "
         f"aktualnych {stats['aktualnych']}; {stats['laczen']}")

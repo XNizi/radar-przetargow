@@ -109,6 +109,8 @@ def _table(rows: list[dict]) -> list[str]:
     out = ["| Termin | Co | Zamawiający | Województwo |", "|---|---|---|---|"]
     for t in rows:
         term = (t.get("deadline") or "")[:16].replace("T", " ").replace(" 00:00", "") or "brak daty"
+        if t.get("termin_inny"):
+            term += f" (inne źródło: {t['termin_inny']})"
         url = next((z["url"] for z in t["zrodla"] if z.get("url")), "")
         out.append(f"| {term} | [{_cell(t.get('title'), 140)}]({url}) | {_cell(t.get('buyer'), 60)} | "
                    f"{t.get('province') or '?'} |")

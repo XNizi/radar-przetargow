@@ -520,3 +520,25 @@ def test_czas_polski_i_przedluzony_termin():
     assert utc_to_pl("2026-12-28") == "2026-12-28" and utc_to_pl(None) is None
     assert d([{"deadline": "2027-01-08T08:30:00"}, {"deadline": "2027-01-28T08:30:00"}]) == "2027-01-28T08:30:00"
     assert d([{"deadline": "2027-01-08"}, {"deadline": "2027-01-08T10:00:00"}]) == "2027-01-08T10:00:00"
+    # ponad 30 dni różnicy: ufamy ogłoszeniu urzędowemu
+    assert d([{"source": "bzp", "deadline": "2026-12-30T10:00:00"},
+              {"source": "eb2b", "deadline": "2027-02-24T12:00:00"}]) == "2026-12-30T10:00:00"
+
+
+def test_model_laczenia():
+    from radar.match import Matcher
+    def r(i, src, title, buyer, dl):
+        return {"id": i, "source": src, "title": title, "buyer": buyer, "deadline": dl, "ext": {}}
+    rec = [
+        r("a", "bzp", "Zbieranie i utylizacja padłej zwierzyny z dróg - Rejon Dróg w Złotowie", "Wielkopolski Zarząd Dróg", "2026-12-21T10:00:00"),
+        r("b", "platformazakupowa", "WZDW.271.64.2026 Zbieranie i utylizacja padłej zwierzyny z dróg - Rejon Dróg w Złotowie", "Wielkopolski Zarząd Dróg", "2026-12-21T10:00:00"),
+        r("c", "platformazakupowa", "WZDW.271.158.2026 Zbieranie i utylizacja padłej zwierzyny z dróg - Rejon Dróg w Kole", "Wielkopolski Zarząd Dróg", "2026-12-21T10:00:00"),
+        r("d", "bzp", "Słoneczna energia w budynkach użyteczności publicznej G7 (OZE w SP4)", "Miasto Kostrzyn nad Odrą", "2027-01-08T08:30:00"),
+        r("e", "platformazakupowa", "ZP.271.37.2026.AP Słoneczna energia w budynkach użyteczności publicznej G7 (OZE w SP4)", "Urząd Miasta Kostrzyn nad Odrą", "2027-01-28T08:30:00"),
+        r("f", "ezamowienia", "Budowa kanalizacji sanitarnej w miejscowości Tanowo i Witorza - etap II", "Zakład Wodociągów Police", "2027-01-29T10:00:00"),
+        r("g", "bk", "Nadzór inwestorski nad zadaniem Budowa kanalizacji sanitarnej w miejscowości Tanowo i Witorza - etap II", "Zakład Wodociągów Police", "2027-01-29T10:00:00"),
+    ] + [r(f"x{i}", "ted", f"Dostawa odczynników numer {i} dla laboratorium szpitala {i}", f"Szpital {i}", "2027-02-01") for i in range(40)]
+    m = Matcher(rec)
+    got = {frozenset(p[1:]) for p in m.links([x["id"] for x in rec], 0.7, 0.5)[0]}
+    assert frozenset("ab") in got and frozenset("de") in got
+    assert frozenset("ac") not in got and frozenset("fg") not in got

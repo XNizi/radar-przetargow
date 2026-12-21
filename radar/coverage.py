@@ -11,6 +11,8 @@ Dopasowanie:
 Wynik: state/coverage.json + sekcja "Pokrycie platform" w zestawieniu.
 """
 import difflib
+import gzip
+import json
 import re
 import unicodedata
 from datetime import date, timedelta
@@ -126,6 +128,22 @@ def expected_id(platform_url: str, rec: dict) -> str | None:
     return None
 
 
+def _joined(store) -> dict[str, set[str]]:
+    """id ogłoszenia -> źródła, w których mamy ten sam przetarg."""
+    p = store.root / "views" / "przetargi.jsonl.gz"
+    if not p.exists():
+        return {}
+    out = {}
+    with gzip.open(p, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            z = json.loads(line)["zrodla"]
+            if len(z) > 1:
+                src = {x["source"] for x in z}
+                for x in z:
+                    out[x["id"]] = src
+    return out
+
+
 def measure(store, days: int = 14, today: date | None = None) -> dict:
     today = today or date.today()
     since = (today - timedelta(days=days)).isoformat()
@@ -136,6 +154,9 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
     ids = {r["id"] for r in all_recs}
     # od kiedy działa dany zbieracz - wcześniejszych przetargów nie liczymy mu jako braków
     started = {s: min((r.get("first_seen") or "9")[:10] for r in rs) for s, rs in by_src.items()}
+
+    # z czym złączył je model (widok po dedupe) - jedno źródło prawdy dla raportu i dla listy
+    joined = _joined(store)
 
     ref = [r for r in by_src.get("bzp", []) if r["kind"] == "nowe"
            and (r.get("published") or "")[:10] >= since
@@ -166,13 +187,17 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
             p["bzp"] -= 1
             continue
         eid = expected_id(purl, r)
+        if src in joined.get(r["id"], ()):
+            p["mamy"] += 1
+            p["dokladnie" if eid in ids else "przyblizenie"] += 1
+            continue
         if eid:
             if eid in ids:
                 p["mamy"] += 1
                 p["dokladnie"] += 1
                 continue
         else:
-            hit = any(same_tender(r, c) for c in by_src.get(src, []))
+            hit = not joined and any(same_tender(r, c) for c in by_src.get(src, []))
             if hit:
                 p["mamy"] += 1
                 p["przyblizenie"] += 1
