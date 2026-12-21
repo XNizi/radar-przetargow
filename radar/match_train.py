@@ -7,6 +7,7 @@ z tej samej platformy (na pewno inne, bo właściwy znamy). Sprawdzian: 5-krotny
 model jest oceniany na zamawiających, których nie widział. Nowy model zapisujemy tylko, gdy nie jest gorszy.
 """
 import json
+import re
 import sys
 from collections import defaultdict
 from datetime import date
@@ -31,6 +32,16 @@ def main(data: str) -> int:
             e = coverage.expected_id((r.get("ext") or {}).get("platform_url") or "", r)
             if e in by_id:
                 pos.append((r["id"], e))
+    # e-Zamówienia podają numer ogłoszenia w TED - druga grupa par pewnych
+    ted = {}
+    for r in recs:
+        q = re.search(r"(\d+)-(20\d\d)", r["id"] + " " + (r.get("url") or "")) if r["source"] == "ted" else None
+        if q:
+            ted.setdefault(q[1].lstrip("0") + "-" + q[2], r["id"])
+    for r in recs:
+        q = re.search(r"(\d+)[-/](20\d\d)", str((r.get("ext") or {}).get("ted") or ""))
+        if q and q[1].lstrip("0") + "-" + q[2] in ted:
+            pos.append((r["id"], ted[q[1].lstrip("0") + "-" + q[2]]))
     m = Matcher(recs, model={})
     link = defaultdict(set)
     for a, b in pos:
