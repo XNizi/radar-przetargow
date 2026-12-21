@@ -501,3 +501,12 @@ def test_tytul_z_rokiem():
     from radar.sources.generic import clean_item_title as c
     assert c("Dostawa mebli na rok 2027") and c("Sukcesywna dostawa żywności na rok 2027")
     assert not c("Zamówienia publiczne rok 2024") and not c("Przetargi - rok 2023")
+
+
+def test_ten_sam_przetarg_inaczej_zapisany():
+    from radar.coverage import same_tender as s
+    a = {"title": "Dostawa pomocy dydaktycznych i wyposażenia do szkół", "buyer": "GMINA KRZYMÓW", "deadline": "2026-12-28T09:00:00"}
+    b = {"title": "RI.271.58.2026 Dostawa pomocy dydaktycznych i wyposażenia", "buyer": "Urząd Gminy Krzymów", "deadline": "2026-12-28T10:00:00"}
+    assert s(a, b)
+    assert not s(a, {**b, "deadline": "2027-01-08T10:00:00"})
+    assert not s(a, {**b, "deadline": None, "buyer": "Gmina Rajcza"})

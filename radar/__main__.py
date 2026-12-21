@@ -36,6 +36,13 @@ def _platforms(store):
                 for k in ("platform", "www"):
                     if b.get(k):
                         out.append((b[k], b))
+    # plus adresy wprost z ogłoszeń BZP (rejestr trzyma jedną platformę na zamawiającego, a bywa ich więcej)
+    seen = set()
+    for _, r in store._index.values():
+        u = (r.get("ext") or {}).get("platform_url") if r["source"] == "bzp" else None
+        if u and u not in seen:
+            seen.add(u)
+            out.append((u, {"name": r.get("buyer"), "key": r.get("buyer_nip")}))
     # plus platformy znalezione w linkach na BIP-ach (zamawiający, których nie ma w BZP)
     for f in (store.root / "state").glob("bip_generic*.json"):
         try:

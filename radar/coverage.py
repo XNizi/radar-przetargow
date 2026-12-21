@@ -66,6 +66,36 @@ def same_title(a: str, b: str) -> bool:
     return score >= 0.85
 
 
+def _long(t: str) -> set[str]:
+    return {w for w in _norm(t).split() if len(w) >= 4}
+
+
+_GENERIC_BUYER = {w[:6] for w in (
+    "gmina gminy gminny gminna miasto miasta miejski miejska powiat powiatu powiatowy powiatowe urzad urzedu starostwo "
+    "zespol szkol szkola szkoly podstawowa przedszkole osrodek centrum pomocy spolecznej uslug wspolnych zaklad "
+    "zarzad szpital publiczny samodzielny opieki zdrowotnej spolka ograniczona odpowiedzialnoscia akcyjna wojewodzki "
+    "panstwowe gospodarstwo lesne lasy nadlesnictwo dyrekcja instytut uniwersytet politechnika imienia polska").split()}
+
+
+def _buyer_stems(t: str | None) -> set[str]:
+    return {w[:6] for w in _long(t or "")} - _GENERIC_BUYER
+
+
+def same_tender(r: dict, c: dict) -> bool:
+    """Ten sam przetarg w BZP (r) i na platformie (c), choć zapisany inaczej: na platformie tytuł bywa z sygnaturą,
+    a zamawiającym jest urząd zamiast jednostki. Prawie te same słowa ORAZ ten sam dzień terminu albo wspólna
+    nazwa zamawiającego; różne terminy wykluczają."""
+    if same_buyer(r.get("buyer") or "", c.get("buyer") or "") and same_title(r.get("title") or "", c.get("title") or ""):
+        return True
+    a, b = _long(r.get("title") or ""), _long(c.get("title") or "")
+    if min(len(a), len(b)) < 3 or len(a & b) / min(len(a), len(b)) < 0.8:
+        return False
+    da, db = (r.get("deadline") or "")[:10], (c.get("deadline") or "")[:10]
+    if da and db:
+        return da == db
+    return bool(_buyer_stems(r.get("buyer")) & _buyer_stems(c.get("buyer")))
+
+
 def expected_id(platform_url: str, rec: dict) -> str | None:
     """Id rekordu, pod którym to postępowanie powinno być w naszej bazie (gdy da się to wyliczyć)."""
     u = platform_url or ""
@@ -142,8 +172,7 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
                 p["dokladnie"] += 1
                 continue
         else:
-            hit = any(same_buyer(r.get("buyer") or "", c.get("buyer") or "") and
-                      same_title(r.get("title") or "", c.get("title") or "") for c in by_src.get(src, []))
+            hit = any(same_tender(r, c) for c in by_src.get(src, []))
             if hit:
                 p["mamy"] += 1
                 p["przyblizenie"] += 1
