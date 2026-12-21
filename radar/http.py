@@ -1,9 +1,15 @@
 """Wspólny klient HTTP: grzeczne tempo, ponowienia, jeden User-Agent."""
 import random
+import re
 import threading
 import time
 
 import requests
+import urllib3
+
+# serwery GitHuba nie mają IPv6: bez tego strony z adresem IPv6 dają mylące "Network is unreachable"
+urllib3.util.connection.HAS_IPV6 = False
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 # format jak u Googlebota: zgodny z przeglądarkowym, ale jawnie mówi, że to bot i czyj
 UA = "Mozilla/5.0 (compatible; radar-przetargow/0.1; +https://github.com/XNizi/radar-przetargow)"
@@ -52,14 +58,15 @@ def _wait(host: str, delay: float) -> None:
 
 
 def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
-        timeout: int = 40, expect_json: bool = False, with_url: bool = False, retry_403: bool = False):
+        timeout: int = 40, expect_json: bool = False, with_url: bool = False, retry_403: bool = False,
+        verify: bool = True):
     """retry_403=True: dla API, które przy zbyt szybkich zapytaniach chwilowo odpowiada 403 (np. BZP)."""
     host = requests.utils.urlparse(url).hostname or ""
     err = None
     for attempt in range(tries):
         _wait(host, delay)
         try:
-            r = _session.get(url, params=params, timeout=timeout)
+            r = _session.get(url, params=params, timeout=timeout, **({} if verify else {"verify": False}))
             if r.status_code in (404, 410):
                 # strony nie ma - ponawianie nic nie da
                 raise RuntimeError(f"GET {url} nie powiódł się: HTTP {r.status_code}")
@@ -73,7 +80,7 @@ def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
             r.raise_for_status()
             if expect_json:
                 return r.json()
-            r.encoding = r.encoding or r.apparent_encoding
+            r.encoding = _encoding(r)
             return (r.text, r.url) if with_url else r.text
         except RuntimeError:
             raise
@@ -83,6 +90,30 @@ def get(url: str, *, params=None, delay: float = DEFAULT_DELAY, tries: int = 4,
                 break  # brak domeny / zły certyfikat - ponawianie nic nie da
             time.sleep(3 * (attempt + 1))
     raise RuntimeError(f"GET {url} nie powiódł się: {err}")
+
+
+_META = re.compile(rb"<meta[^>]+charset=[\"']?\s*([\w-]+)", re.I)
+
+
+def _encoding(r) -> str:
+    """Gdy serwer nie poda kodowania, requests zakłada ISO-8859-1 i psuje polskie znaki.
+    Wtedy: UTF-8, jeśli treść się w nim czyta; inaczej to, co mówi <meta>; inaczej zgadujemy."""
+    if "charset" in r.headers.get("Content-Type", "").lower() and r.encoding:
+        return r.encoding
+    try:
+        r.content.decode("utf-8")
+        return "utf-8"
+    except UnicodeDecodeError:
+        pass
+    m = _META.search(r.content[:4000])
+    enc = m.group(1).decode("ascii", "ignore").lower() if m else ""
+    if enc and enc not in ("utf-8", "utf8"):
+        try:
+            "".encode(enc)
+            return enc
+        except LookupError:
+            pass
+    return "utf-8" if enc else (r.apparent_encoding or "iso-8859-2")
 
 
 def _permanent(e: Exception) -> bool:

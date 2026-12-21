@@ -32,12 +32,17 @@ def is_govpl(url: str | None) -> bool:
     if not url:
         return False
     p = urlparse(url if "://" in url else "https://" + url)
-    return (p.hostname or "").lower() in HOSTS and p.path.startswith("/web/")
+    if (p.hostname or "").lower() not in HOSTS:
+        return False
+    # krótkie adresy z rejestrów (www.gov.pl/us-szczecinek) prowadzą do /web/us-szczecinek
+    seg = [x for x in p.path.split("/") if x]
+    return (len(seg) >= 2 and seg[0] == "web") or (len(seg) == 1 and seg[0] != "web" and "." not in seg[0])
 
 
 def unit_base(url: str) -> str:
     p = urlparse(url if "://" in url else "https://" + url)
-    slug = p.path.split("/")[2]
+    seg = [x for x in p.path.split("/") if x]
+    slug = seg[1] if seg[0] == "web" else seg[0]
     return f"https://{p.hostname}/web/{slug}"
 
 

@@ -56,9 +56,22 @@ BAD_BIP_LINK = re.compile(r"gov\.pl/web/bip|google\.|facebook\.|archive\.org|you
 DATE = re.compile(r"\b(\d{1,2})[.\-/](\d{1,2})[.\-/](20\d{2})\b|\b(20\d{2})-(\d{2})-(\d{2})\b")
 SKIP_EXT = re.compile(r"\.(pdf|docx?|xlsx?|odt|ods|zip|rar|7z|jpg|jpeg|png|xml|xades|sig)$", re.I)
 
-# hosty obsługiwane przez dedykowane zbieracze albo platformy (nie obserwujemy ich tu)
-OWN_SOURCES = re.compile(r"(^|\.)(gov\.pl|platformazakupowa\.pl|ezamawiajacy\.pl|logintrade\.(net|pl)|"
-                         r"eb2b\.com\.pl|smartpzp\.pl|ezamowienia\.gov\.pl|epuap\.gov\.pl)$")
+# hosty obsługiwane przez dedykowane zbieracze albo platformy (nie obserwujemy ich tu).
+# Uwaga: tylko portale www.gov.pl i samorzad.gov.pl mają własny zbieracz - policja.gov.pl, lasy.gov.pl,
+# sądy (sr.gov.pl, so.gov.pl), praca.gov.pl i sw.gov.pl to zwykłe strony i czytamy je tutaj.
+OWN_SOURCES = re.compile(r"^((www\.)?gov\.pl|samorzad\.gov\.pl|.*\bezamowienia\.gov\.pl|(.*\.)?epuap\.gov\.pl|"
+                         r"(.*\.)?bazakonkurencyjnosci\.funduszeeuropejskie\.gov\.pl|"
+                         r"(.*\.)?(platformazakupowa\.pl|ezamawiajacy\.pl|logintrade\.(net|pl)|eb2b\.com\.pl|smartpzp\.pl))$")
+SOCIAL = re.compile(r"(^|\.)(facebook|instagram|youtube|linkedin|twitter|x|wikipedia|google|linktr)\.(com|org|pl|ee)$")
+
+
+def canon(url: str) -> str:
+    """Adres do porównań: bez www., bez strony startowej (/index.php, /pl, /start) i końcowego ukośnika."""
+    p = urlparse(url if "://" in url else "https://" + url)
+    path = re.sub(r"/(index|default|start|home|strona-glowna|bip)?(\.(php|html?|aspx?))?/?$", "", p.path.lower())
+    path = re.sub(r"^/(pl|pl-pl)$", "", path.rstrip("/"))
+    h = (p.hostname or "").lower()
+    return (h[4:] if h.startswith("www.") else h) + path + (f"?{p.query.lower()}" if p.query else "")
 
 
 def _host(url):
@@ -115,19 +128,28 @@ def _note(html: str) -> str:
 
 
 def _get_page(url: str):
-    """Pobiera stronę; gdy adres z www. nie działa (częste na edupage, szkolnastrona), próbuje bez www."""
-    try:
-        html, final = get(url, delay=1.0, with_url=True, timeout=30)
-        _note(html)
-        return html, final
-    except RuntimeError as e:
-        p = urlparse(url)
-        if "SSL" in str(e) and url.startswith("https://"):
-            # zły / wygasły certyfikat na stronie jednostki: publiczna strona do odczytu, próbujemy zwykłego http
-            return get("http://" + url[len("https://"):], delay=1.0, with_url=True, timeout=30)
-        if not (p.hostname or "").startswith("www."):
-            raise
-        return get(url.replace("://www.", "://", 1), delay=1.0, with_url=True, timeout=30)
+    """Pobiera stronę; gdy adres nie działa, próbuje: bez www. / z www., a przy złym certyfikacie po http
+    i na końcu bez sprawdzania certyfikatu (publiczna strona tylko do odczytu, niczego nie wysyłamy)."""
+    host = urlparse(url).hostname or ""
+    alt = url.replace("://www.", "://", 1) if host.startswith("www.") else \
+        (url.replace("://", "://www.", 1) if host.count(".") == 1 else None)
+    first = None
+    for u, kw in ((url, {}), (alt, {}), ("http://" + url[8:] if url.startswith("https://") else None, {}),
+                  (url, {"verify": False})):
+        if not u:
+            continue
+        if first is not None:
+            ssl = "SSL" in first
+            if (kw or u.startswith("http://")) and not ssl:
+                continue  # te warianty pomagają tylko przy certyfikacie
+            if u == alt and re.search(r"HTTP (403|429)", first):
+                break  # odmowa - nie próbujemy obejść
+        try:
+            html, final = get(u, delay=1.0, with_url=True, timeout=30, tries=2, **kw)
+            return _note(html), final
+        except RuntimeError as e:
+            first = first or str(e)
+    raise RuntimeError(first)
 
 
 def clean_url(u: str) -> str | None:
@@ -150,7 +172,7 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
     html, final = _get_page(bip_url)
     soup = BeautifulSoup(html, "lxml")
     nav = {_norm(u) for u, _ in _links(soup, final)}
-    first = []
+    first, extra = [], ([], set(), "")
     for u, t in _links(soup, final):
         if t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t) and not SKIP_EXT.search(u):
             n = _norm(u)
@@ -163,16 +185,22 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
                 n = _norm(u)
                 if n not in first and n != _norm(final):
                     first.append(n)
-    if not first and _depth == 0:
-        # strona bez działu zamówień - może to zwykła strona szkoły z linkiem do BIP-u
+    if _depth == 0:
+        # adres jednostki to często zwykła strona, a zamówienia wiszą na jej BIP-ie (nawet gdy strona ma swój dział)
         bip = find_bip_link(soup, final)
-        if bip:
-            return find_sections(bip, _depth=1)
-    sections = list(first[:6])
+        if bip and not re.search(r"(^|[./])e?bip[.\-]", _host(final)) and not OWN_SOURCES.search(_host(bip)) \
+                and not SOCIAL.search(_host(bip)) and canon(bip) not in KNOWN:
+            try:
+                extra = find_sections(bip, _depth=1)
+                if not first:
+                    return extra
+            except RuntimeError:
+                pass  # BIP nie działa - zostaje to, co jest na stronie
+    sections = list(first[:6]) + [x for x in extra[0] if x not in first][:4]
     # jeden poziom niżej: np. "Zamówienia publiczne" -> "Zamówienia do 170 000 zł"
     for s in first[:4]:
         try:
-            sub = BeautifulSoup(_note(get(s, delay=1.0, timeout=30)), "lxml")
+            sub = BeautifulSoup(_get_page(s)[0], "lxml")
         except RuntimeError:
             continue
         for u, t in _links(sub, s):
@@ -180,23 +208,33 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
             if (t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t)
                     and n not in sections and n not in nav and not SKIP_EXT.search(u)):
                 sections.append(n)
-    return sections[:10], nav, final
+    return sections[:12], nav | extra[1], final
+
+
+# adresy (canon) wszystkich jednostek z listy - BIP-u, który ma własny wpis, nie czytamy drugi raz
+KNOWN: set[str] = set()
 
 
 _ITEM_YES = re.compile(r"zapytani|przetarg|zam[óo]wieni|og[łl]oszeni|post[ęe]powani|dostaw|us[łl]ug|robot|wykonani|"
                        r"zakup|budow|remont|modernizac|przebudow|[śs]wiadczeni|wyposa[żz]|konkurs|zaproszeni|"
                        r"ofert|rozeznani|sprzeda[żz]|najem|dzier[żz]aw|termomoderniz|rozbudow|opracowani|dow[óo]z|"
-                       r"catering|[żz]ywie|bud[oy]w|naprawa|odbi[óo]r|utrzymani|zimowe", re.I)
+                       r"catering|[żz]ywie|bud[oy]w|napraw|odbi[óo]r|utrzymani|zimow|oprogramowani|nadz[óo]r|"
+                       r"organizacj|przew[óo]z|pe[łl]nieni|obs[łl]ug|ubezpieczeni[ea] (maj|mieni|od|kom|poj|flot|gmin|grup)|zagospodarowani|przygotowani|monta[żz]|"
+                       r"konserwacj|serwis|ochron\w* (os[óo]b|mieni|fizyczn|obiekt)|sprz[ąa]tani|transport|wyw[óo]z|obj[ęe]cie|zaprojektowani|wymian|"
+                       r"instalacj|leasing|kredyt|przegl[ąa]d|wynaj|sukcesywn|prowadzeni|doposa[żz]|pomiar", re.I)
 _ITEM_NO = re.compile(r"^(przejd[źz]|poka[żz]|zobacz|wi[ęe]cej|czytaj|strona|nast[ęe]pn|poprzedni|drukuj|"
                       r"(stycze[ńn]|luty|marzec|kwiecie[ńn]|maj|czerwiec|lipiec|sierpie[ńn]|wrzesie[ńn]|"
                       r"pa[źz]dziernik|listopad|grudzie[ńn])\s+\d{4}$)|plan (zam[óo]wie[ńn]|post[ęe]powa[ńn])|"
                       r"mapa (strony|serwisu)|deklaracja dost|skargi|struktura|informator|zwi[ńn] / rozwi[ńn]|"
                       r"^archiwum|zapisz jako|post[ęe]powania zako[ńn]czone|^formularz\w* ofert|^protok[óo][łl]|"
                       r"plik w formacie|^og[łl]oszenia (przetarg|o zam)|^zobacz szczeg|"
-                      r"\.(pdf|docx?|xlsx?|txt|odt|zip|exe)\b|brak ofert|uniewa[żz]ni|rok 20\d\d$|"
+                      r"\.(pdf|docx?|xlsx?|txt|odt|zip|exe)\b|brak ofert|uniewa[żz]ni|^\W*((zam[óo]wieni|przetarg|og[łl]oszeni|zapytani|post[ęe]powani)\w*[\w \-–]{0,20})?\brok 20\d\d$|"
                       r"^(lp|nazwa|przedmiot|termin|data)( |$)|^przetargi - |"
                       r"^zam[óo]wienia (publiczne )?(poni[żz]ej|do|powy[żz]ej|o warto)|"
                       r"konkurs\w* ofert\w* na (realizacj|wsparci|powierzeni)|zada[ńn] publicznych|"
+                      r"interpelac|zapytani\w* radn|wykaz danych|zestawienie danych|^wydzia[łl]|inspektor\w* ochrony danych|"
+                      r"^e-?zam[óo]wienia( publiczne)?$|przetargi w toku|^# |plan og[óo]lny|kwo(cie|ta) zam[óo]wienia|"
+                      r"^zapytania ofertowe\b(?!.{0,6}\b(na|nr|dot))|^zam[óo]wienia publiczne w 20|zamiarze przeprowadzenia|"
                       r"podcast|^\d+$|\.(pdf|docx?|xlsx?|odt|zip|rar|xml|jpe?g|png)\s*$", re.I)
 _ITEM_PREFIX = re.compile(r"^(czytaj dalej( na temat)?:?|więcej o:?)\s*", re.I)
 
@@ -214,57 +252,160 @@ def clean_item_title(text: str) -> str | None:
     return t
 
 
-def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
-    """Linki do pojedynczych ogłoszeń w dziale."""
-    soup = BeautifulSoup(html, "lxml")
-    for tag in soup.select("nav, header, footer, aside, script, style, noscript, .breadcrumb, .breadcrumbs, "
-                           "[class*=menu], [id*=menu], [class*=sidebar], [class*=pagination], [class*=pager]"):
+# początek tekstu, który na pewno jest nazwą zamówienia (dla nagłówków i akapitów bez linku - tam trzeba ostrożniej)
+_TEXT_ITEM = re.compile(
+    r"^(\W|\d|[A-Z]{1,6}[./\d-])*(zapytani[ea] (ofertow|cenow)|zaproszeni[ea] do (sk[łl]adania|z[łl]o[żz]eni)|"
+    r"og[łl]oszeni[ea] (o (zam[óo]wieni|przetarg|post[ęe]powani)|przetarg)|przetarg \w+|post[ęe]powani[ea] (o|na|pn|nr|przetarg)|"
+    r"zam[óo]wieni[ea] (na|pn|nr|publiczne (na|pn|nr))|dostaw[aęy]|zakup|remont|(prze|roz|nad)?budow[aęy]|wykonani[ea]|"
+    r"[śs]wiadczeni[ea]|us[łl]ug[aięy]|sukcesywn|(termo)?modernizacj|opracowani|wymian[aęy]|naprawa|konserwacj|"
+    r"organizacja|dow[óo]z|przew[óo]z|odbi[óo]r|pe[łl]nieni|obs[łl]uga|ubezpieczeni|monta[żz]|utrzymani|catering)", re.I)
+# dokumenty towarzyszące - nie są osobnym ogłoszeniem
+_ATTACH = re.compile(r"za[łl][ąa]cznik|\bza[łl]\.|formularz|wz[óo]r|klauzul|o[śs]wiadczeni|umow[aęy]\b|\bopz\b|\bswz\b|"
+                     r"\bsiwz\b|przedmiar|kosztorys|rysun|protok[óo][łl]|wyb[óo]r|wynik|otwarci|uniewa[żz]|rozstrzyg|"
+                     r"odpowied[zź]|wyja[śs]nieni|regulamin|sprawozdani|cookie|ciastecz|dodanie (dokument|stron)|"
+                     r"deklaracja|najkorzystniejsz|termin (sk|zw|otw)|ofert[ęy] nale[żz]y|zamawiaj[ąa]cy (informuje|oczek)|"
+                     r"^(na|do|w) ", re.I)
+_MORE = re.compile(r"^\W*(prze)?(czytaj|zobacz|poka[żz]|przejd[źz]|wi[ęe]cej|szczeg[óo][łl]y|rozwi[ńn]|ca[łl]o[śs][ćc])"
+                   r"[\w\s→»>.:…]{0,40}$", re.I)
+_MENUISH = "[class*=menu], [id*=menu], [class*=sidebar], [class*=pagination], [class*=pager]"
+MAX_ITEMS = 80
+
+
+def _strip_layout(soup) -> None:
+    """Usuwa menu, stopki itp. - ale nie wtedy, gdy "menu" w nazwie klasy ma blok z całą treścią strony
+    (np. biuletyn.net), ani nagłówków <header> wewnątrz pojedynczego wpisu (WordPress trzyma tam tytuł)."""
+    for tag in soup.select("script, style, noscript, nav, footer, aside, .breadcrumb, .breadcrumbs, form select"):
         tag.decompose()
+    for tag in soup.select("header"):
+        if not tag.decomposed and not tag.find_parent(["article", "main", "li"]):
+            tag.decompose()
+    total = len(soup.get_text(" ", strip=True)) or 1
+    for tag in soup.select(_MENUISH):
+        if tag.decomposed or tag.name in ("html", "body"):
+            continue
+        if tag.find(["main", "article", "h1"]) or len(tag.get_text(" ", strip=True)) > 0.6 * total:
+            continue
+        tag.decompose()
+
+
+def _date_near(el) -> str | None:
+    ctx = " ".join((el.find_parent(["li", "tr", "article", "div"]) or el).get_text(" ").split())[:400]
+    m = DATE.search(ctx)
+    if not m:
+        return None
+    if m.group(3):
+        return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+    return f"{m.group(4)}-{m.group(5)}-{m.group(6)}"
+
+
+def _heading_near(a) -> str:
+    """Tytuł wpisu, do którego należy przycisk "czytaj dalej": najbliższy nagłówek w tym samym bloku."""
+    el = a
+    for _ in range(5):
+        el = el.parent
+        if el is None or el.name in ("body", "main", "[document]"):
+            break
+        h = el.find(["h1", "h2", "h3", "h4", "h5"])
+        if h:
+            if len(el.find_all(["h1", "h2", "h3", "h4", "h5"])) > 2:
+                break  # to już lista wielu wpisów - nie wiadomo, który nagłówek jest nasz
+            return " ".join(h.get_text(" ").split())
+    return ""
+
+
+def _tkey(t: str) -> str:
+    return re.sub(r"\W+", "", t.lower())[:60]
+
+
+def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
+    """Ogłoszenia w dziale: linki, przyciski "czytaj dalej", pliki, a gdy ich nie ma - nagłówki i akapity."""
+    soup = BeautifulSoup(html, "lxml")
+    _strip_layout(soup)
     sec_path = urlparse(page_url).path.rstrip("/")
-    out, seen = [], set()
+    out, seen, titles, files = [], set(), set(), []
     for a in soup.find_all("a", href=True):
-        url = urljoin(page_url, a["href"].strip()).split("#")[0]
-        if _host(url) != _host(page_url) or SKIP_EXT.search(urlparse(url).path):
+        href = a["href"].strip()
+        if href.startswith(("mailto:", "tel:", "javascript:", "#")) or not href:
+            continue
+        url = urljoin(page_url, href).split("#")[0]
+        text = " ".join(a.get_text(" ").split()) or (a.get("title") or "").strip()
+        if SKIP_EXT.search(urlparse(url).path):
+            files.append((a, url, text))
+            continue
+        if _host(url) != _host(page_url):
             continue
         n = _norm(url)
         if n in nav or n in seen or n == _norm(page_url):
             continue
-        text = " ".join(a.get_text(" ").split()) or (a.get("title") or "").strip()
         under = urlparse(url).path.startswith(sec_path + "/") if sec_path else False
-        # krótkie linki ("więcej", "czytaj") bierzemy tylko spod adresu działu
-        if len(text) < 20 and not under:
-            continue
-        if re.fullmatch(r"(czytaj|więcej|zobacz|szczegóły|pokaż)[\w\s→»>.]*", text, re.I) and not under:
-            continue
         if re.search(r"^(strona|następna|poprzednia|\d+)$|drukuj|rss|mapa strony|deklaracja dostęp", text, re.I):
             continue
-        seen.add(n)
-        # data w okolicy linku
-        ctx = " ".join((a.find_parent(["li", "tr", "article", "div"]) or a).get_text(" ").split())[:400]
-        m = DATE.search(ctx)
-        pub = None
-        if m:
-            if m.group(3):
-                pub = f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+        ctx = ""
+        if len(text) < 20 or _MORE.match(text):
+            head = _heading_near(a)
+            if head:
+                text = head
+            elif under:
+                ctx = " ".join((a.find_parent(["li", "tr", "article", "div"]) or a).get_text(" ").split())[:200]
             else:
-                pub = f"{m.group(4)}-{m.group(5)}-{m.group(6)}"
-        title = clean_item_title(text if len(text) >= 20 else ctx[:200])
+                continue
+        title = clean_item_title(ctx or text)
         if not title:
             continue
-        out.append({"url": n, "title": title, "published": pub, "under": under})
+        seen.add(n)
+        titles.add(_tkey(title))
+        out.append({"url": n, "title": title[:400], "published": _date_near(a), "under": under})
     # jeśli są linki pod adresem działu, to prawie na pewno one są ogłoszeniami
     if any(i["under"] for i in out):
         out = [i for i in out if i["under"]]
-    return out[:60]
+    # ogłoszenie jako sam plik (PDF, Word), bez własnej podstrony
+    for a, url, text in files:
+        text = re.sub(r"\.(pdf|docx?|odt|zip)\b|\(\s*[\d.,]+\s*[kmg]b[^)]*\)", " ", text, flags=re.I)
+        title = clean_item_title(text)
+        if not title or len(title) < 20 or _ATTACH.search(title) or not _TEXT_ITEM.search(title):
+            continue
+        k = _tkey(title)
+        if k in titles or _norm(url) in seen:
+            continue
+        titles.add(k)
+        seen.add(_norm(url))
+        out.append({"url": _norm(url), "title": title[:400], "published": _date_near(a), "under": False})
+    # działy, gdzie ogłoszenia to zwykły tekst - tylko gdy linki prawie nic nie dały
+    if len(out) < 3:
+        for el in soup.find_all(["h2", "h3", "h4", "h5", "p", "li", "td", "strong"]):
+            if el.find(["p", "li", "td", "h2", "h3", "h4", "h5", "table"]) or len(out) >= 40:
+                continue
+            text = " ".join(el.get_text(" ").split())
+            if not 25 <= len(text) <= 600 or _ATTACH.search(text[:160]) or not _TEXT_ITEM.search(text):
+                continue
+            title = clean_item_title(text)
+            k = _tkey(title or "")
+            if not title or any(k.startswith(x[:40]) or x.startswith(k[:40]) for x in titles if x):
+                continue
+            titles.add(k)
+            # brak własnego adresu: link prowadzi do działu, a skrót tytułu daje stały identyfikator
+            out.append({"url": f"{_norm(page_url)}#t{zlib.crc32(k.encode()):08x}", "title": title[:300],
+                        "published": _date_near(el), "under": False})
+    return out[:MAX_ITEMS]
+
+
+PARSER = 2  # po zmianie odczytu podbijamy numer: pierwsze przejście nowym odczytem to stan zastany, nie nowości
 
 
 def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple[dict, list[dict]]:
     _tl.plats = set()
     recs = []
     age = (now - _ts(entry["found"])).days if entry.get("found") else 999
+    if "base" not in entry:
+        age = 999  # strona, której nigdy nie udało się przeczytać - próbujemy od nowa
+    elif not entry.get("sections"):
+        rediscover_days = 10 + zlib.crc32(u["bip"].encode()) % 8  # bez działu zaglądamy częściej, rozłożone na dni
+    elif "finder" not in entry:
+        rediscover_days = zlib.crc32(u["bip"].encode()) % 10  # nowe szukanie działów (także na BIP-ie), rozłożone na dni
+    fresh_parser = entry.get("parser") != PARSER
     if age >= rediscover_days:
-        sections, nav, base = find_sections(u["bip"])
-        entry = {"found": now.isoformat()[:19], "sections": sections, "base": base,
+        sections, nav, base = _own_sections(u, *find_sections(u["bip"]))
+        entry = {"found": now.isoformat()[:19], "sections": sections, "base": base, "finder": 2,
                  "seen_sections": entry.get("seen_sections", [])}
     elif entry.get("sections"):
         # menu strony liczymy na bieżąco (nie trzymamy go w stanie - byłoby za duże)
@@ -275,18 +416,30 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
             if "HTTP 404" not in str(e) and "HTTP 410" not in str(e):
                 raise
             # strona się przeniosła - szukamy działów od nowa od adresu z rejestru
-            sections, nav, base = find_sections(u["bip"])
-            entry = {"found": now.isoformat()[:19], "sections": sections, "base": base,
+            sections, nav, base = _own_sections(u, *find_sections(u["bip"]))
+            entry = {"found": now.isoformat()[:19], "sections": sections, "base": base, "finder": 2,
                      "seen_sections": entry.get("seen_sections", [])}
     else:
         nav = set()
     seen_sections = set(entry.get("seen_sections", []))
-    items_total = 0
+    items_total, sec_errors, last_err = 0, 0, None
     for s in entry.get("sections", []):
-        items = extract_items(_note(get(s, delay=1.0, timeout=30)), s, nav)
+        try:
+            html, _ = _get_page(s)
+        except RuntimeError as e:
+            # jeden zepsuty dział nie może skreślać pozostałych
+            sec_errors, last_err = sec_errors + 1, e
+            continue
+        items = extract_items(html, s, nav)
         items_total += len(items)
-        baseline = s not in seen_sections
+        baseline = s not in seen_sections or fresh_parser
         for it in items:
+            old = store.get("web:" + it["url"].split("://", 1)[1]) if u.get("wspolny") else None
+            if old and old.get("buyer") != u.get("name"):
+                continue  # wspólny portal: ta pozycja należy do innej jednostki
+            known = store.get("web:" + it["url"].split("://", 1)[1])
+            # znacznik "stan zastany" nadajemy raz, przy pierwszym zobaczeniu - późniejsze przebiegi go nie zmieniają
+            base_flag = bool((known.get("ext") or {}).get("baseline")) if known else baseline
             recs.append({
                 "id": "web:" + it["url"].split("://", 1)[1],
                 "source": "bip-www",
@@ -294,15 +447,35 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
                 "title": it["title"], "buyer": u.get("name"), "buyer_nip": u.get("nip"),
                 "city": u.get("gmina"), "province": (u.get("wojewodztwo") or "").lower() or None,
                 "published": it["published"], "url": it["url"], "docs_url": it["url"],
-                "ext": {"section": s, "baseline": baseline or None},
+                "ext": {"section": s, "baseline": base_flag or None},
             })
         seen_sections.add(s)
+    if sec_errors and sec_errors == len(entry["sections"]):
+        raise last_err
+    entry["parser"] = PARSER
     entry["seen_sections"] = sorted(seen_sections)
     entry["items"] = items_total
     if _tl.plats:
         entry["platforms"] = sorted(_tl.plats)[:20]
-    entry.pop("error", None)
+    for k in ("error", "fails", "next"):
+        entry.pop(k, None)
     return entry, recs
+
+
+def _own_sections(u: dict, sections: list[str], nav: set[str], base: str):
+    """Na wspólnym portalu (bip.malopolska.pl/<jednostka>) menu pokazuje też działy gminy-gospodarza.
+    Zostawiamy działy spod adresu jednostki, a gdy takich nie ma - te, których nie ma gospodarz."""
+    if u.get("wspolny"):
+        path = re.split(r"[,.]", urlparse(u["bip"]).path.rstrip("/"))[0]
+        own = [s for s in sections if len(path) > 1 and urlparse(s).path.startswith(path)]
+        host = set(u["wspolny"].get("sections") or [])
+        sections = own or [s for s in sections if s not in host]
+    return sections, nav, base
+
+
+def _backoff(fails: int) -> int:
+    """Za ile dni ponowić stronę, która nie działa: przez 3 dni codziennie, potem coraz rzadziej."""
+    return 1 if fails <= 3 else 3 if fails <= 6 else 7 if fails <= 10 else 30
 
 
 def state_name(shard=None) -> str:
@@ -331,20 +504,36 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
         st = {"units": units_known}
     entries = st.setdefault("units", {})
     now = datetime.now(timezone.utc)
-    todo, hosts = [], set()
+    later = 0
+    todo, hosts, shared = [], {}, set()
+    KNOWN.clear()
+    KNOWN.update(canon(b) for b in (clean_url(u.get("bip")) for u in units) if b)
     for u in units:
         b = clean_url(u.get("bip"))
         if not b:
             continue
         h = _host(b)
-        if not h or OWN_SOURCES.search(h) or h.endswith(".bip.gov.pl") or h in hosts:
+        if not h or OWN_SOURCES.search(h) or SOCIAL.search(h) or h.endswith(".bip.gov.pl") or h == "bip.gov.pl":
             continue
-        hosts.add(h)  # jedna jednostka na host - działy znajdziemy z jej strony
+        c = canon(b)
+        extra = {}
+        if h in hosts:
+            # wspólny portal: każda jednostka ma swój adres (bip.malopolska.pl/szkola-x), czytamy je osobno
+            if c in shared or c == canon(hosts[h]):
+                continue
+            extra = {"wspolny": entries.get(hosts[h]) or {"sections": []}}
+        else:
+            hosts[h] = b if "://" in b else "https://" + b
+        shared.add(c)
         # podział na części po serwerze (domenie), nie po hoście - żeby subdomeny jednego serwera
         # trafiały do jednego zadania i były odpytywane po kolei, a nie z 19 zadań naraz
         if shard and shard[1] > 1 and zlib.crc32(server_group(h).encode()) % shard[1] != shard[0]:
             continue
-        todo.append({**u, "bip": b if "://" in b else "https://" + b})
+        full = b if "://" in b else "https://" + b
+        if (entries.get(full) or {}).get("next", "") > now.isoformat()[:10]:
+            later += 1  # nie działa od dawna - ponowimy w wyznaczonym dniu
+            continue
+        todo.append({**u, "bip": full, **extra})
     todo.sort(key=lambda u: u["bip"])
     # przeplatamy serwery (round-robin), żeby wątki nie czekały w kolejce do jednego serwera
     groups: dict[str, list] = {}
@@ -371,7 +560,8 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
         except Exception as e:  # noqa: BLE001 - jedna strona nie może zatrzymać reszty
             e2 = dict(entries.get(key) or {})
             e2["error"] = str(e)[-220:]
-            e2.setdefault("found", now.isoformat()[:19])
+            e2["fails"] = e2.get("fails", 0) + 1
+            e2["next"] = (now + timedelta(days=_backoff(e2["fails"]))).isoformat()[:10]
             return u, e2, [], str(e)
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -394,8 +584,10 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
     fresh = (now - timedelta(hours=20)).isoformat()[:19]
     left = sum(1 for u in todo if (entries.get(u["bip"]) or {}).get("checked", "") < fresh)
     st["summary"] = {"stron": len(todo), "z_dzialami": ok, "do_sprawdzenia": left,
-                     "bez_dzialow": sum(1 for e in entries.values() if not e.get("sections") and not e.get("error")),
-                     "bledy": sum(1 for e in entries.values() if e.get("error"))}
+                     "bez_dzialow": sum(1 for e in entries.values() if "base" in e and not e.get("sections")),
+                     "bledy": sum(1 for e in entries.values() if e.get("error")),
+                     "nigdy_nie_przeczytane": sum(1 for e in entries.values() if "base" not in e),
+                     "odlozone": later}
     store.save_state(state_name(shard), st)
     log(f"  bip-www: sprawdzono {done}, nowych {new}; {st['summary']}")
     store.www_left = getattr(store, "www_left", 0) + left

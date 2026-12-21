@@ -451,3 +451,53 @@ def test_meble_powtorki_i_po_terminie():
             t("Zakup krzeseł", "2026-12-21T09:00:00", "bzp")]
     got = [x["title"] for x in pick(rows, now="2026-12-21T21:00")["meble"]]
     assert len(got) == 3 and "Zakup krzeseł" not in got
+
+
+def test_odczyt_bez_linkow():
+    from radar.sources.generic import extract_items
+    u = "https://bip.x.pl/zamowienia"
+    # sam tekst
+    t = extract_items("<main><h1>Zamówienia</h1><h3>Dostawa artykułów żywnościowych na rok 2027</h3>"
+                      "<p>Załącznik nr 1 - formularz ofertowy do postępowania</p></main>", u, set())
+    assert [i["title"] for i in t] == ["Dostawa artykułów żywnościowych na rok 2027"] and "#t" in t[0]["url"]
+    # plik PDF jako ogłoszenie, załącznik pominięty
+    f = extract_items('<a href="/a/zo.pdf">Zapytanie ofertowe na dowóz posiłków (299 kB, PDF)</a>'
+                      '<a href="/a/zal.docx">Załącznik nr 2 - wzór umowy na dostawę</a>', u, set())
+    assert [i["title"] for i in f] == ["Zapytanie ofertowe na dowóz posiłków"]
+    # przycisk "czytaj dalej" bierze tytuł z nagłówka wpisu, także z <header> w środku artykułu
+    m = extract_items('<article><header><h2>Remont dachu budynku szkoły w Wiśle</h2></header>'
+                      '<a href="/remont-dachu">Czytaj dalej</a></article>', u, set())
+    assert m[0]["title"].startswith("Remont dachu") and m[0]["url"] == "https://bip.x.pl/remont-dachu"
+    # blok z całą treścią, który ma "menu" w nazwie klasy, nie może zniknąć
+    b = extract_items('<div class="menu-content"><h1>Przetargi</h1><a href="/?id=5">Budowa kanalizacji w Wierzchlesie, etap IV</a></div>', u, set())
+    assert len(b) == 1
+
+
+def test_lista_stron():
+    from radar.sources.generic import OWN_SOURCES, _backoff, canon
+    from radar.sources.samorzad import is_govpl, unit_base
+    for h in ("bip.katowice.kmp.policja.gov.pl", "bip.lasy.gov.pl", "www.busko.sr.gov.pl", "katowice.praca.gov.pl"):
+        assert not OWN_SOURCES.search(h), h
+    for h in ("www.gov.pl", "samorzad.gov.pl", "ezamowienia.gov.pl", "x.ezamawiajacy.pl", "platformazakupowa.pl"):
+        assert OWN_SOURCES.search(h), h
+    assert canon("https://www.x.pl/index.php") == canon("http://x.pl/") == "x.pl"
+    assert canon("https://bip.malopolska.pl/szkola-a") != canon("https://bip.malopolska.pl/szkola-b")
+    assert is_govpl("http://www.gov.pl/us-szczecinek") and unit_base("http://www.gov.pl/us-szczecinek").endswith("/web/us-szczecinek")
+    assert not is_govpl("https://www.gov.pl/") and not is_govpl("https://bip.lasy.gov.pl/x")
+    assert [_backoff(n) for n in (1, 4, 8, 20)] == [1, 3, 7, 30]
+
+
+def test_kodowanie():
+    from types import SimpleNamespace as N
+    from radar.http import _encoding
+    body = '<meta charset="iso-8859-2"><p>złożenia'.encode("iso-8859-2")
+    r = N(headers={"Content-Type": "text/html"}, encoding="ISO-8859-1", content=body, apparent_encoding="x")
+    assert body.decode(_encoding(r)).endswith("złożenia")
+    r = N(headers={"Content-Type": "text/html"}, encoding="ISO-8859-1", content="złoże".encode(), apparent_encoding="x")
+    assert _encoding(r) == "utf-8"
+
+
+def test_tytul_z_rokiem():
+    from radar.sources.generic import clean_item_title as c
+    assert c("Dostawa mebli na rok 2027") and c("Sukcesywna dostawa żywności na rok 2027")
+    assert not c("Zamówienia publiczne rok 2024") and not c("Przetargi - rok 2023")
