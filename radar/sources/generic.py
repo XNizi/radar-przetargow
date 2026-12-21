@@ -90,12 +90,32 @@ def _links(soup, base_url: str):
         if href.startswith(("mailto:", "tel:", "javascript:", "#")):
             continue
         url = urljoin(base_url, href).split("#")[0]
-        if _host(url) != host:
+        if _host(url).removeprefix("www.") != host.removeprefix("www."):
             continue
         text = " ".join(a.get_text(" ").split()) or (a.get("title") or "").strip()
         yield url, text
 
 
+def external_sections(soup, page_url: str) -> list[str]:
+    """Link "Zamówienia publiczne" prowadzący na inny adres (np. mops-kalisz.pl -> mops.kalisz.ibip.pl).
+    Pomijamy platformy i portale z własnym zbieraczem oraz strony, które mają własny wpis na liście."""
+    host, out = _host(page_url).removeprefix("www."), []
+    for a in soup.find_all("a", href=True):
+        url = urljoin(page_url, a["href"].strip()).split("#")[0]
+        h = _host(url).removeprefix("www.")
+        text = " ".join(a.get_text(" ").split()) or (a.get("title") or "").strip()
+        if not url.startswith("http") or not h or h == host or h in KNOWN_HOSTS or OWN_SOURCES.search(h) or SOCIAL.search(h):
+            continue
+        if text and len(text) < 80 and SECTION.search(text) and not re.search(r"zł[óo][żz]", text, re.I) \
+                and not NOT_SECTION.search(text) and not SKIP_EXT.search(url) and not _EXT_NO.search(h):
+            n = _norm(url)
+            if n not in out:
+                out.append(n)
+    return out[:3]
+
+
+_EXT_NO = re.compile(r"proebiz\.com|sidaspzp\.pl|finn\.pl|propublico\.pl|postepowania\.pl|uzp\.gov\.pl|"
+                     r"europa\.eu|bip\.gov\.pl|zenbox\.pl|^gov\.pl")
 _BIP_LINK = re.compile(r"\bBIP\b|biuletyn informacji publicznej", re.I)
 
 
@@ -186,6 +206,7 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
                 if n not in first and n != _norm(final):
                     first.append(n)
     if _depth == 0:
+        first += [x for x in external_sections(soup, final) if x not in first]
         # adres jednostki to często zwykła strona, a zamówienia wiszą na jej BIP-ie (nawet gdy strona ma swój dział)
         bip = find_bip_link(soup, final)
         if bip and not re.search(r"(^|[./])e?bip[.\-]", _host(final)) and not OWN_SOURCES.search(_host(bip)) \
@@ -213,6 +234,7 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
 
 # adresy (canon) wszystkich jednostek z listy - BIP-u, który ma własny wpis, nie czytamy drugi raz
 KNOWN: set[str] = set()
+KNOWN_HOSTS: set[str] = set()
 
 
 _ITEM_YES = re.compile(r"zapytani|przetarg|zam[óo]wieni|og[łl]oszeni|post[ęe]powani|dostaw|us[łl]ug|robot|wykonani|"
@@ -508,6 +530,8 @@ def collect(store, units: list[dict], log=print, budget_min: float = 120,
     todo, hosts, shared = [], {}, set()
     KNOWN.clear()
     KNOWN.update(canon(b) for b in (clean_url(u.get("bip")) for u in units) if b)
+    KNOWN_HOSTS.clear()
+    KNOWN_HOSTS.update(re.split(r"[/?]", k)[0] for k in KNOWN)
     for u in units:
         b = clean_url(u.get("bip"))
         if not b:

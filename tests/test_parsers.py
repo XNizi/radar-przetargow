@@ -592,3 +592,16 @@ def test_strona_przetargow_spoza_listy(tmp_path):
                               "pzp.gmina.pl": {"system": "pzp", "host": "pzp.gmina.pl"}})
     assert [u["bip"] for u in all_units(st)] == ["https://szpital.pl", "https://gmina.pl", "https://zamowienia.szpital-x.pl/"]
     assert tenant("https://zus.ezamawiający.pl/")[0] == "zus.ezamawiajacy.pl"
+
+
+def test_dzial_na_innym_adresie():
+    from bs4 import BeautifulSoup
+    from radar.sources import generic as g
+    s = BeautifulSoup('<a href="http://mops.kalisz.ibip.pl/public/?id=177980">Zamówienia publiczne</a>'
+                      '<a href="https://platformazakupowa.pl/pn/x">Zamówienia publiczne</a>'
+                      '<a href="https://bip.znany.pl/zam">Przetargi</a><a href="https://x.pl/">Kontakt</a>'
+                      '<a href="https://mops-kalisz.pl/zamowienia">Zamówienia</a>', "lxml")
+    g.KNOWN_HOSTS.add("bip.znany.pl")
+    assert g.external_sections(s, "https://www.mops-kalisz.pl/index") == ["http://mops.kalisz.ibip.pl/public?id=177980"]
+    assert [t for _, t in g._links(s, "https://www.mops-kalisz.pl/index")] == ["Zamówienia"]
+    g.KNOWN_HOSTS.clear()
