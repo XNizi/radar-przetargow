@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 from ..classify import classify_title
 from ..http import post_json
+from ..systemy import own
 
 QUERY = ("query procurements($pagination: Pagination, $filters: ProcurementFilters) { procurements: "
          "procurements(pagination: $pagination, filters: $filters) { pageInfo { totalElements totalPages } "
@@ -57,6 +58,8 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 30, budg
         h = tenant(u)
         if h and h not in tenants:
             tenants[h] = {"buyer": b.get("name")}
+    for h, o in own(store, "finn", urls).items():  # własne domeny z tym samym programem (e-zp.pawlowice.pl)
+        tenants.setdefault(h, {"buyer": o["buyer"]})
     since = (date.today() - timedelta(days=days)).isoformat()
     new = errors = 0
     for h in sorted(tenants):

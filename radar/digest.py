@@ -9,7 +9,7 @@ SOURCE_NAMES = {
     "ezamowienia": "Platforma e-Zamówienia",
     "bk": "Baza Konkurencyjności",
     "platformazakupowa": "platformazakupowa.pl",
-    "logintrade": "Logintrade", "josephine": "ProEbiz (Josephine)", "eb2b": "eB2B", "sidas": "SIDAS PZP", "finn": "FINN e-ZP", "ezamawiajacy": "ezamawiajacy.pl (Marketplanet)",
+    "logintrade": "Logintrade", "josephine": "ProEbiz (Josephine)", "eb2b": "eB2B", "sidas": "SIDAS PZP", "finn": "FINN e-ZP", "pzp": "PZP (ZETO)", "asystent": "Asystent Postępowania", "ezamawiajacy": "ezamawiajacy.pl (Marketplanet)",
     "bip-govpl": "BIP-y na gov.pl",
     "bip-ssdip": "BIP-y na *.bip.gov.pl",
     "bip-www": "Inne BIP-y i strony zamawiających",

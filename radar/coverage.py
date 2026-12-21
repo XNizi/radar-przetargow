@@ -18,6 +18,7 @@ import unicodedata
 from datetime import date, timedelta
 from urllib.parse import urlparse
 
+from . import systemy
 from .buyers import system_of
 
 # platformy, które zbieramy -> (źródło w bazie, próg alarmu w %)
@@ -30,6 +31,8 @@ COLLECTED = {
     "eb2b": ("eb2b", 80),
     "SIDAS PZP": ("sidas", 80),
     "finn": ("finn", 80),
+    "PZP (ZETO)": ("pzp", 80),
+    "Asystent Postępowania": ("asystent", 80),
 }
 _STOP = {"w", "we", "z", "i", "oraz", "na", "dla", "do", "od", "o", "po", "przez", "a", "the"}
 
@@ -111,17 +114,23 @@ def expected_id(platform_url: str, rec: dict) -> str | None:
     if m and h.endswith("logintrade.net"):
         return f"lt:{h}:{m.group(1)}"
     m = re.search(r"/procurements/(\d+)", u)
-    if m and h.endswith(".e-zp.finn.pl"):
+    if m:
         return f"finn:{h}:{m.group(1)}"
     m = re.search(r"sidaspzp\.pl/zamowienia/([0-9a-f-]{36})", u)
     if m:
         return f"sidas:{m.group(1)}"
     m = re.search(r"open-preview-auction\.html/(\d+)", u)
-    if m and h.endswith("eb2b.com.pl"):
+    if m:
         return f"eb2b:{h}:{m.group(1)}"
     m = re.search(r"proebiz\.com/\w+/tender/(\d+)", u)
     if m:
         return f"jos:{m.group(1)}"
+    m = re.search(r"/#/offer/([0-9a-f-]{36})", u)
+    if m:
+        return f"pzp:{h}:{m.group(1)}"
+    m = re.search(r"asystent\.postepowania\.pl/.*postepowania/(\d+)", u)
+    if m:
+        return f"asyst:{m.group(1)}"
     m = re.search(r"(ocds-148610-[0-9a-f-]{36})", u)
     if m:
         return f"ezp:{m.group(1)}"
@@ -157,6 +166,7 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
 
     # z czym złączył je model (widok po dedupe) - jedno źródło prawdy dla raportu i dla listy
     joined = _joined(store)
+    own = store.state("systemy")
 
     ref = [r for r in by_src.get("bzp", []) if r["kind"] == "nowe"
            and (r.get("published") or "")[:10] >= since
@@ -170,6 +180,7 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
             continue
         out["bzp_z_adresem"] += 1
         system = system_of((urlparse(purl).hostname or "").lower())
+        system = systemy.name_of(own, systemy.host_of(purl) or "") or system
         if "ezamowienia.gov.pl" in purl:
             system = "e-Zamówienia"
         p = out["platformy"].setdefault(system, {"bzp": 0, "mamy": 0, "dokladnie": 0, "przyblizenie": 0,

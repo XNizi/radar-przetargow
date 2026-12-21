@@ -1,12 +1,19 @@
-name: Rozpoznaj systemy (diagnostyka)
-on: workflow_dispatch
+name: Próba zbieraczy na własnych domenach (bez zapisu)
+on:
+  workflow_dispatch:
+    inputs:
+      only: {default: "finn,eb2b,pzp,asystent,ezamawiajacy"}
 jobs:
   sys:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, token: "${{ secrets.DATA_REPO_TOKEN }}", path: dane}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
       - run: pip install -r requirements.txt
-      - run: python -m radar.diag_systemy diag/wlasne.txt
+      - env: {ONLY: "${{ inputs.only }}"}
+        run: python -m radar collect --data dane --only "$ONLY" --mp-minutes 5 --export wynik || true
+      - run: python -m radar.diag_systemy wynik

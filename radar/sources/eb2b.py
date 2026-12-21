@@ -16,6 +16,7 @@ from urllib.parse import urlparse
 
 from ..classify import classify_title
 from ..http import get
+from ..systemy import own
 
 MAIN = "platforma.eb2b.com.pl"
 
@@ -56,6 +57,7 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_
         h = tenant(u)
         if h:
             hosts.add(h)
+    hosts |= set(own(store, "eb2b", urls))  # własne domeny z tym samym programem (przetargi.akmf.pl)
     since = (date.today() - timedelta(days=days)).isoformat()
     new, errors = 0, {}
     for h in sorted(hosts):

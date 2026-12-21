@@ -60,6 +60,7 @@ SYSTEMS = [
     ("bip.info.pl", r"bip\.info\.pl$"),
     ("madkom", r"madkom\.pl$"),
     ("finn", r"finn\.pl$"),
+    ("Asystent Postępowania", r"^asystent\.postepowania\.pl$"),
     ("naszbip", r"naszbip\.pl$"),
     ("4bip", r"4bip\.pl$"),
     ("bipdlaszkol", r"bipdlaszkol\.pl$"),

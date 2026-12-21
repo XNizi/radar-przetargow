@@ -12,12 +12,12 @@ import time
 from pathlib import Path
 import traceback
 
-from . import buyers, coverage, cuw, czas, dedupe, digest, kpp, registry, rspo, meble
-from .sources import bk, bzp, ezamowienia, eb2b, finn, generic, josephine, logintrade, marketplanet, platformazakupowa, samorzad, sidas, ssdip, ted
+from . import buyers, coverage, cuw, czas, dedupe, digest, kpp, registry, rspo, meble, systemy
+from .sources import asystent, bk, bzp, ezamowienia, eb2b, finn, generic, josephine, logintrade, marketplanet, platformazakupowa, pzpzeto, samorzad, sidas, ssdip, ted
 from .units import all_units
 from .store import Store
 
-ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "ezamawiajacy", "logintrade", "josephine", "eb2b", "sidas", "finn", "bip-govpl", "bip-ssdip", "bip-www"]
+ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "ezamawiajacy", "logintrade", "josephine", "eb2b", "sidas", "finn", "pzp", "asystent", "bip-govpl", "bip-ssdip", "bip-www"]
 
 
 def log(msg):
@@ -55,11 +55,24 @@ def _platforms(store):
     return out
 
 
+def _platform_urls(store) -> list[str]:
+    """Same adresy platform podane w ogłoszeniach BZP (bez zwykłych stron www zamawiających)."""
+    p = store.root / "registry" / "buyers.jsonl"
+    out = [json.loads(x).get("platform") for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
+    out += [(r.get("ext") or {}).get("platform_url") for _, r in store._index.values() if r["source"] == "bzp"]
+    return [u for u in out if u]
+
+
 def cmd_collect(args):
     store = Store(args.data)
     before = {f.name: f.read_bytes() for f in (store.root / "state").glob("*.json")}
     only = args.only.split(",") if args.only else ALL
     summary, failed = {}, []
+    if {"ezamawiajacy", "eb2b", "finn", "pzp"} & set(only):
+        try:
+            systemy.refresh(store, _platform_urls(store), log=log)
+        except Exception:  # noqa: BLE001 - bez nowych adresów zbieracze działają na już znanych
+            traceback.print_exc()
     for name in only:
         t0 = time.time()
         log(f"== {name}")
@@ -82,6 +95,10 @@ def cmd_collect(args):
                 n = sidas.collect(store, log=log)
             elif name == "finn":
                 n = finn.collect(store, _platforms(store), log=log)
+            elif name == "pzp":
+                n = pzpzeto.collect(store, log=log)
+            elif name == "asystent":
+                n = asystent.collect(store, _platforms(store), log=log)
             elif name == "eb2b":
                 n = eb2b.collect(store, _platforms(store), log=log)
             elif name == "josephine":

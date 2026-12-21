@@ -21,7 +21,7 @@ from .coverage import _norm, _tokens, expected_id, same_buyer, same_title
 from .match import Matcher
 
 PRIORITY = ["bzp", "ezamowienia", "platformazakupowa", "ezamawiajacy", "logintrade", "eb2b", "josephine",
-            "sidas", "finn", "ted", "bk", "bip-govpl", "bip-ssdip", "bip-www"]
+            "sidas", "finn", "pzp", "asystent", "ted", "bk", "bip-govpl", "bip-ssdip", "bip-www"]
 _BZP_NO = re.compile(r"(20\d\d)\s*/\s*BZP\s*0*(\d{5,9})", re.I)
 _OCDS = re.compile(r"ocds-148610-[0-9a-f-]{36}")
 

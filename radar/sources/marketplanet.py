@@ -16,6 +16,7 @@ from bs4 import BeautifulSoup
 
 from ..classify import classify_title
 from ..http import get
+from ..systemy import own
 
 LISTS = {
     "public": "PZP", "publicpzp": "PZP",
@@ -87,6 +88,10 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
         cur = tenants.setdefault(host, {"slug": None, "buyer": b.get("name"), "nip": b.get("key")})
         if slug and not cur.get("slug"):
             cur["slug"] = slug
+    for host, o in own(store, "marketplanet", platform_urls).items():  # własne domeny (zamowienia.um.warszawa.pl)
+        cur = tenants.setdefault(host, {"slug": None, "buyer": o["buyer"], "nip": o["key"]})
+        if not cur.get("slug"):
+            cur["slug"] = next((m.group(1) for m in map(_PN.search, o["urls"]) if m), None)
     todo = sorted(tenants.items())
     cursor = st.get("cursor", 0) % max(1, len(todo))
     order = todo[cursor:] + todo[:cursor]

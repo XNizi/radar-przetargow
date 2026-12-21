@@ -542,3 +542,37 @@ def test_model_laczenia():
     got = {frozenset(p[1:]) for p in m.links([x["id"] for x in rec], 0.7, 0.5)[0]}
     assert frozenset("ab") in got and frozenset("de") in got
     assert frozenset("ac") not in got and frozenset("fg") not in got
+
+
+def test_systemy_rozpoznanie():
+    from radar.systemy import KNOWN, host_of, recognise
+    assert recognise("<title>FINN E-ZAMÓWIENIA PUBLICZNE</title>", "") == "finn"
+    assert recognise("<title>Platforma Marketplanet</title>", "") == "marketplanet"
+    assert recognise("<title>Urząd</title> ogłoszenia na eB2B, FINN i Marketplanet " + "x" * 900, "") is None
+    assert host_of("zamowienia.olsztyn.eu/#/x") == "zamowienia.olsztyn.eu" and host_of("bip@gmina.pl") is None
+    assert KNOWN.search("gmina.e-zp.finn.pl") and not KNOWN.search("e-zp.pawlowice.pl")
+
+
+def test_pzp_i_asystent_rekordy(tmp_path):
+    from radar.coverage import expected_id
+    from radar.sources import asystent, finn, pzpzeto
+    from radar.store import Store
+    uid = "99dedc5e-20a8-44b8-bb18-0383913341cd"
+    r = pzpzeto.record("pzp.dubiecko.pl", {
+        "uuid": uid, "name": "Sukcesywna dostawa artykułów spożywczych", "number": "PZP.271.20.2026",
+        "publicationDate": "2026-12-15T12:38:58.377", "offersDate": "2026-12-28T12:00:00",
+        "unitName": "Miasto i Gmina Dubiecko", "cpvCodes": [{"code": "03142500-3", "description": "Jaja"}]})
+    assert r["deadline"] == "2026-12-28T12:00:00" and r["published"] == "2026-12-15T12:38:58"
+    assert r["cpv"] == "03142500-3 (Jaja)" and expected_id(r["url"], {}) == r["id"]
+    o = {"id": 2377, "name": "Usługi opiekuńcze", "published_at": "2026-12-14 14:30:59",
+         "original_dates": {"offers_send_date": "2026-12-22 11:00:00"}, "actual_dates": {"offers_send_date": "2026-12-23 11:00:00"}}
+    key = asystent.org("https://asystent.postepowania.pl/org/gmina-dobre/org/gops/postepowania/2377")
+    a = asystent.record(o, key, "GOPS", None)
+    assert key == "gmina-dobre/org/gops" and a["deadline"] == "2026-12-23T11:00:00"  # przedłużony termin wygrywa
+    assert expected_id(a["url"], {}) == a["id"] == "asyst:2377"
+    st = Store(tmp_path)
+    st.save_state("systemy", {"e-zp.pawlowice.pl": {"system": "finn", "host": "e-zp.pawlowice.pl"}})
+    from radar.systemy import own
+    got = own(st, "finn", [("https://e-zp.pawlowice.pl/procurements/5/x", {"name": "Gmina Pawłowice", "key": "1"})])
+    assert got["e-zp.pawlowice.pl"]["buyer"] == "Gmina Pawłowice"
+    assert expected_id("https://e-zp.pawlowice.pl/procurements/5/x", {}) == "finn:e-zp.pawlowice.pl:5"
