@@ -5,6 +5,10 @@
 Pary pewne: BZP podaje dokładny adres postępowania na platformie. Pary negatywne: najbardziej podobne inne wpisy
 z tej samej platformy (na pewno inne, bo właściwy znamy). Sprawdzian: 5-krotny podział po zamawiających, więc
 model jest oceniany na zamawiających, których nie widział. Nowy model zapisujemy tylko, gdy nie jest gorszy.
+
+Uwaga po uczeniu: par bez terminu jest w danych mało, więc waga "termin_brak" potrafi się wahać, a od niej zależy
+łączenie z BIP-ami. Po każdym uczeniu porównaj liczbę połączeń z BIP i obejrzyj kilkadziesiąt nowych.
+Wagi z 21.12.2026 zostały przejrzane ręcznie (60 par z platform, 36 grup z terminami i BIP-ami).
 """
 import json
 import re
