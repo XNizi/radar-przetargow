@@ -7,6 +7,7 @@ Publiczne listy (bez logowania), renderowane po stronie serwera:
 Parametry: GD_pagesize=100, GD_sortCol=5 (data publikacji), GD_sortOrder=desc.
 Wiersz: <tr class="dataRow" id="<id postępowania>">, kolumny wg <th data-mpgrid-id>.
 """
+import os
 import re
 import time
 from datetime import datetime, timezone
@@ -95,6 +96,8 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
     todo = sorted(tenants.items())
     cursor = st.get("cursor", 0) % max(1, len(todo))
     order = todo[cursor:] + todo[:cursor]
+    if os.environ.get("TYLKO_WLASNE"):  # próba bez zapisu: same własne domeny
+        order = [x for x in todo if not x[0].endswith(".ezamawiajacy.pl")]
     new = done = 0
     log(f"  ezamawiajacy: {len(todo)} zamawiających, start od #{cursor}")
     for host, cur in order:
