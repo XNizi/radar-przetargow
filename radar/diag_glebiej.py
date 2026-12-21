@@ -7,19 +7,25 @@ import json
 import random
 import re
 import sys
+import time
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
 from .diag_linki import ai_ok
-from .http import get
+from .http import get, server_group
 from .sources.generic import (NOT_SECTION, SECTION, SKIP_EXT, _get_page, _links, _norm, extract_items)
 
 HOPE = [(re.compile(p, re.I), w) for p, w in (
     (r"zam[óo]wien|przetarg|zapyta|ofertow", 9), (r"mapa (strony|serwisu|biuletynu|witryny)|sitemap", 8),
     (r"og[łl]oszeni", 7), (r"\bbip\b|biuletyn", 7), (r"menu przedmiot|komunikat|obwieszcz", 6),
     (r"aktualno[śs]|informacj|finans|maj[ąa]t|gospodar", 4), (r"dokument|o (nas|szkole|przedszkolu)|organizac", 2))]
+
+
+STOP = [0.0]
 
 
 def score(t: str, u: str) -> int:
@@ -29,6 +35,8 @@ def score(t: str, u: str) -> int:
 def crawl(job):
     g, b = job
     r = {"grupa": g, "bip": b, "strony": []}
+    if time.time() > STOP[0]:
+        return r
     rnd = random.Random(b)
     try:
         html, final = _get_page(b)
@@ -37,6 +45,8 @@ def crawl(job):
         todo, seen, nav = {}, {_norm(final)}, None
         page, trail, depth = (html, final), [], 0
         for step in range(15):
+            if time.time() > STOP[0]:
+                break
             soup = BeautifulSoup(page[0], "lxml")
             links = {}
             for u, t in _links(soup, page[1]):
@@ -72,6 +82,19 @@ def crawl(job):
     return r
 
 
+def pick(g: str, urls: list[str], n: int) -> list[tuple[str, str]]:
+    """Losowe strony, ale najwyżej 8 z jednego serwera - inaczej jeden dostawca stron szkolnych blokuje kolejkę."""
+    out, per = [], Counter()
+    for b in random.sample(urls, len(urls)):
+        k = server_group(urlparse(b if "://" in b else "https://" + b).hostname or "")
+        if per[k] < 8:
+            per[k] += 1
+            out.append((g, b))
+        if len(out) >= n:
+            break
+    return out
+
+
 def main(data: str, n: int, out: str):
     E = {}
     for f in Path(data).glob("state/bip_generic*.json"):
@@ -79,8 +102,9 @@ def main(data: str, n: int, out: str):
     brak = sorted(b for b, e in E.items() if e.get("base") and not e.get("sections") and not e.get("error"))
     dzial = sorted(b for b, e in E.items() if e.get("sections") and e.get("items"))
     random.seed(33)
-    jobs = [("brak", b) for b in random.sample(brak, n)] + [("dzial", b) for b in random.sample(dzial, n // 3)]
+    jobs = pick("brak", brak, n) + pick("dzial", dzial, n // 3)
     random.shuffle(jobs)
+    STOP[0] = time.time() + 20 * 60
     o = Path(out)
     o.mkdir(exist_ok=True)
     with ThreadPoolExecutor(60) as ex, (o / "dump.jsonl").open("w", encoding="utf-8") as fh:
