@@ -5,6 +5,9 @@ on:
       n:
         description: "Ile stron z każdej grupy"
         default: "100"
+      tryb:
+        description: "test = porównanie z BZP, dump = zapis stron bez pozycji"
+        default: "test"
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,4 +26,12 @@ jobs:
       - run: pip install -r requirements.txt
       - env:
           N: ${{ github.event.inputs.n }}
-        run: python -m radar.diag_bip dane "$N"
+          TRYB: ${{ github.event.inputs.tryb }}
+        run: |
+          mkdir -p wynik
+          if [ "$TRYB" = "dump" ]; then python -m radar.diag_dump dane "$N" wynik; else python -m radar.diag_bip dane "$N" | tee wynik/test.log; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diag
+          path: wynik
+          retention-days: 3
