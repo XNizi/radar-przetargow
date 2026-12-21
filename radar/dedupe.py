@@ -186,6 +186,27 @@ def _nip(v) -> str | None:
     return d if len(d) == 10 else None
 
 
+# BZP podaje kody TERC (PL22 = pomorskie), TED kody NUTS (PL22 = śląskie) - bez źródła nie da się ich odróżnić
+_TERC = {"02": "dolnośląskie", "04": "kujawsko-pomorskie", "06": "lubelskie", "08": "lubuskie", "10": "łódzkie",
+         "12": "małopolskie", "14": "mazowieckie", "16": "opolskie", "18": "podkarpackie", "20": "podlaskie",
+         "22": "pomorskie", "24": "śląskie", "26": "świętokrzyskie", "28": "warmińsko-mazurskie",
+         "30": "wielkopolskie", "32": "zachodniopomorskie"}
+_NUTS = {"21": "małopolskie", "22": "śląskie", "41": "wielkopolskie", "42": "zachodniopomorskie", "43": "lubuskie",
+         "51": "dolnośląskie", "52": "opolskie", "61": "kujawsko-pomorskie", "62": "warmińsko-mazurskie",
+         "63": "pomorskie", "71": "łódzkie", "72": "świętokrzyskie", "81": "lubelskie", "82": "podkarpackie",
+         "84": "podlaskie", "91": "mazowieckie", "92": "mazowieckie"}
+
+
+def province_name(r: dict) -> str | None:
+    """Województwo słownie, niezależnie od tego, jak zapisało je źródło."""
+    v = (r.get("province") or "").strip()
+    m = re.fullmatch(r"PL(\d\d|ZZ|)\w*", v)
+    if m:
+        return (_NUTS if r.get("source") == "ted" else _TERC).get(m.group(1))
+    v = v.lower()
+    return v if v in _TERC.values() else None
+
+
 def _site(r: dict) -> str:
     from urllib.parse import urlparse
     return (urlparse(r.get("url") or "").hostname or "").lower()
@@ -324,7 +345,7 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             "id": main["id"], "title": main.get("title"),
             "buyer": next((m["buyer"] for m in members if m.get("buyer")), None),
             "buyer_nip": next((m["buyer_nip"] for m in members if m.get("buyer_nip")), None),
-            "province": next((m["province"] for m in members if m.get("province")), None),
+            "province": next((p for p in map(province_name, members) if p), None),
             "cpv": next((m["cpv"] for m in members if m.get("cpv")), None),
             "published": min((m["published"] for m in members if m.get("published")), default=None),
             "deadline": deadline,

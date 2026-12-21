@@ -60,6 +60,13 @@ def menu_lists(html: str, slug: str) -> list[str]:
     return found or ["public", "lowcost"]
 
 
+def notice_url(host: str, slug: str, notice_id) -> str:
+    """Karta ogłoszenia. Id z listy to numer OGŁOSZENIA - inny niż numer postępowania z adresów
+    /demand/<nr>/notice/public/details podawanych w BZP (tamten wzór z naszym id daje ekran logowania).
+    Dla list lowcost i research też jest "public" (/lowcost/<id>/details zwraca 404)."""
+    return f"https://{host}/pn/{slug}/demand/notice/public/{notice_id}/details"
+
+
 def _dt(s: str | None):
     if not s:
         return None
@@ -113,13 +120,13 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
                            params={"GD_pagesize": 100, "GD_sortCol": 5, "GD_sortOrder": "desc"}, delay=1.0)
                 for r in parse_list(html):
                     title = r.get("name") or ""
-                    url = f"https://{host}/pn/{slug}/demand/{r['id']}/notice/public/details"
+                    url = notice_url(host, slug, r["id"])
                     if store.upsert({
                         "id": f"mp:{host}:{r['id']}", "source": "ezamawiajacy",
                         "kind": classify_title(title), "title": title,
                         "buyer": r.get("organization") or cur.get("buyer"), "buyer_nip": cur.get("nip"),
                         "published": _dt(r.get("publicationDate")),
-                        "deadline": _dt(r.get("offerDeadline") or r.get("offerDeadlineDate") or
+                        "deadline": _dt(r.get("stageEndDate") or r.get("offerDeadline") or r.get("offerDeadlineDate") or
                                         next((v for k, v in r.items() if "deadline" in k.lower()), None)),
                         "url": url, "docs_url": url,
                         "ext": {"lista": LISTS.get(kind), "numer": r.get("number"),

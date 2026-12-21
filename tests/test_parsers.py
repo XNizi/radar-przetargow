@@ -269,7 +269,7 @@ def test_bzp_platform_and_coverage_ids():
     assert _platform({"noticeType": "ContractNotice", "htmlBody": txt}) == "https://polsl.ezamawiajacy.pl/app/login"
     assert _platform({"noticeType": "TenderResultNotice", "htmlBody": body}) is None
     assert expected_id("https://platformazakupowa.pl/transakcja/1405507", {}) == "pz:1405507"
-    assert expected_id("https://zus.ezamawiajacy.pl/pn/zus/demand/337699/notice/public/details", {}) == "mp:zus.ezamawiajacy.pl:337699"
+    assert expected_id("https://zus.ezamawiajacy.pl/pn/zus/demand/337699/notice/public/details", {}) is None
     assert expected_id("https://ezamowienia.gov.pl/mp-client/search/list/ocds-148610-54a31c5f-387f-48fd-87e6-a6c2d4d3f322", {}).startswith("ezp:ocds-148610-54a31c5f")
     assert expected_id("https://polsl.ezamawiajacy.pl/app/login", {}) is None
     assert same_buyer("Gmina Miasto Tychy", "GMINA MIASTO TYCHY - Urząd Miasta")
@@ -398,3 +398,19 @@ def test_platform_links():
                   '<a href="https://platformazakupowa.pl/pn/ug_nowytarg">y</a> <a href="https://google.com">z</a>')
     assert generic._tl.plats == {"https://radzymin.ezamawiajacy.pl/pn/radzymin/demand",
                                  "https://platformazakupowa.pl/pn/ug_nowytarg"}
+
+
+def test_marketplanet_link_i_termin():
+    from radar.sources import marketplanet as mp
+    assert mp.notice_url("x.ezamawiajacy.pl", "x", 5) == "https://x.ezamawiajacy.pl/pn/x/demand/notice/public/5/details"
+    html = ('<table><tr><th data-mpgrid-id="name"></th><th data-mpgrid-id="stageEndDate"></th></tr>'
+            '<tr class="dataRow" id="5"><td>Meble</td><td>2026-12-23 10:00</td></tr></table>')
+    assert mp._dt(mp.parse_list(html)[0]["stageEndDate"]) == "2026-12-23T10:00:00"
+
+
+def test_wojewodztwa():
+    from radar.dedupe import province_name as p
+    assert p({"source": "bzp", "province": "PL22"}) == "pomorskie"
+    assert p({"source": "ted", "province": "PL22"}) == "śląskie"
+    assert p({"source": "ted", "province": "PLZZ"}) is None
+    assert p({"source": "bip-www", "province": "Śląskie"}) == "śląskie"

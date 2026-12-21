@@ -6,7 +6,7 @@ Dla każdej platformy liczymy, jaki odsetek tych przetargów mamy też w jej wł
 
 Dopasowanie:
 - dokładne, gdy adres wskazuje konkretne postępowanie (platformazakupowa /transakcja/ID,
-  ezamawiajacy /demand/ID, e-Zamówienia ocds-...),
+  e-Zamówienia ocds-...),
 - przybliżone (zamawiający + tytuł), gdy adres to tylko profil zamawiającego.
 Wynik: state/coverage.json + sekcja "Pokrycie platform" w zestawieniu.
 """
@@ -73,9 +73,8 @@ def expected_id(platform_url: str, rec: dict) -> str | None:
     m = re.search(r"platformazakupowa\.pl/transakcja/(\d+)", u)
     if m:
         return f"pz:{m.group(1)}"
-    m = re.search(r"/demand/(\d+)", u)
-    if m and h.endswith("ezamawiajacy.pl"):
-        return f"mp:{h}:{m.group(1)}"
+    # ezamawiajacy: numer w adresie z BZP to numer postępowania, a nasze id to numer ogłoszenia -
+    # nie da się ich porównać, więc zostaje dopasowanie po zamawiającym i tytule
     m = re.search(r"/zapytania_email,(\d+),", u)
     if m and h.endswith("logintrade.net"):
         return f"lt:{h}:{m.group(1)}"
@@ -131,7 +130,9 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
         # zbieracze list "aktualnych" widzą tylko postępowania otwarte w chwili zbierania:
         # liczymy przetarg, jeśli opublikowano go po starcie zbieracza albo termin ofert był jeszcze otwarty
         st0 = started.get(src, "9")
-        if (r.get("published") or "")[:10] < st0 and (r.get("deadline") or "")[:10] < st0:
+        # e-Zamówienia czytamy od najnowszych, więc starszych niż start zbieracza nie ma tam z założenia
+        opened = src != "ezamowienia" and (r.get("deadline") or "")[:10] > st0
+        if (r.get("published") or "")[:10] < st0 and not opened:
             p["bzp"] -= 1
             continue
         eid = expected_id(purl, r)
