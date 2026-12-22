@@ -637,3 +637,36 @@ def test_termin_z_tresci():
     assert f("Termin realizacji zamówienia: do 31.12.2026", p) is None
     assert f("Składanie ofert przez platformę. Termin wykonania zamówienia: 31.03.2027", p) is None
     assert f("Termin składania ofert: 22.11.2025", p) is None
+
+
+def test_podzial_dzialu_na_lata():
+    from datetime import date
+    from radar.sources.generic import NOT_SECTION, SUBCAT
+    y = date.today().year
+    for t in (f"{y} rok", f"Rok {y}", f"Zamówienia publiczne {y} r.", "Aktualne", "Przetargi aktualne", "Postępowania w toku"):
+        assert SUBCAT.search(t), t
+    for t in (f"{y - 3} rok", "Aktualności", "Aktualne wydarzenia kulturalne", "Kontakt"):
+        assert not SUBCAT.search(t), t
+    assert NOT_SECTION.search("Otwarte konkursy ofert") and NOT_SECTION.search("Plany postępowań")
+
+
+def test_mapa_stany(monkeypatch):
+    from datetime import date, timedelta
+    from radar import mapa
+    from radar.sources import generic as g
+    d = (date.today() - timedelta(days=5)).strftime("%d.%m.%Y")
+    lorem = "<p>" + "Treść informacyjna działu dla mieszkańców. " * 40 + "</p>"
+    sec = {"plat": '<h1>Zamówienia publiczne</h1><p>postępowania prowadzi <a href="https://ur-edu.logintrade.net/rejestracja/ustawowe.html">platforma</a></p>',
+           "ok": f'<ul><li>{d} <a href="/z/1">Dostawa mebli szkolnych do świetlicy</a></li></ul>',
+           "stare": '<ul><li>01.02.2019 <a href="/z/1">Dostawa mebli szkolnych do świetlicy</a></li></ul>',
+           "pusty": "<h1>Zamówienia publiczne</h1>", "tresc": "<h1>Zamówienia publiczne</h1>" + lorem}
+
+    def page(u):
+        k = u.split("//")[1].split(".")[0]
+        html = f"<main>{sec[k]}</main>" if "/zam" in u else '<a href="/zam">Zamówienia publiczne</a>'
+        return g._note(html), u
+    monkeypatch.setattr(g, "_get_page", page)
+    monkeypatch.setattr(mapa, "signature", lambda h, u: {})
+    st = {k: mapa.visit({"www": f"https://{k}.pl/"}) for k in sec}
+    assert {k: v["stan"] for k, v in st.items()} == {"plat": "platforma", "ok": "potwierdzone", "stare": "stare",
+                                                     "pusty": "dzial_pusty", "tresc": "nieodczytane"}, st

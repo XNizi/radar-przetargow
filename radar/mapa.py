@@ -4,7 +4,9 @@ Osobny tor - pisze tylko do folderu bip/ w repo danych, nie rusza zbierania prze
 Kolejność: A - ogłaszali w BZP (od największych), B - mają już znany dział zamówień, C - reszta.
   bip/mapa.jsonl  - jeden wiersz na stronę
   bip/MAPA.md     - podsumowanie do czytania
-Stan: czyta (są ogłoszenia), pusto (dział jest, nic nie odczytano), bez_dzialu, blad.
+Stan: potwierdzone (świeże ogłoszenia z datą), stare (tylko starsze niż 90 dni), niepewne (pozycje bez dat),
+platforma (odsyła na platformę zakupową), nieodczytane (dział ma treść, a my nic nie widzimy),
+dzial_pusty (dział istnieje, ale nic w nim nie ma), bez_dzialu, blad.
 """
 import argparse
 import collections
@@ -13,7 +15,7 @@ import re
 import time
 import zlib
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from bs4 import BeautifulSoup
@@ -25,6 +27,7 @@ from .sources import generic as g
 from .store import Store
 from .units import all_units
 
+VER = 2  # po zmianie szukania/odczytu podbijamy - stare wiersze mapy zostaną sprawdzone od nowa
 # rozpoznanie systemu ze śladów; liczone przy podsumowaniu, więc nowe reguły nie wymagają ponownego obchodu
 RULES = [("wikom", r"wikom"), ("naszbip", r"naszbip"), ("biuletyn.net", r"biuletyn\.net"), ("madkom", r"madkom"),
          ("edupage", r"edupage|asc applied"), ("szkolnastrona", r"szkolnastrona"), ("4bip", r"4bip"), ("ibip", r"ibip\.pl"),
@@ -77,7 +80,8 @@ def plan(st: Store) -> list[dict]:
 
 
 def visit(u: dict) -> dict:
-    r = {**u, "data": date.today().isoformat(), "stan": "blad"}
+    r = {**u, "v": VER, "data": date.today().isoformat(), "stan": "blad"}
+    g._tl.plats = set()
     try:
         secs, nav, base = g.find_sections(u["www"])
         r["bip"] = base or u["www"]
@@ -85,14 +89,27 @@ def visit(u: dict) -> dict:
         r["slady"] = signature(html, final)
         r["dzialy"] = secs
         n = with_date = 0
+        fresh, bodies, titles = "", 0, []
         for s in secs[:6]:
             try:
-                items = g.extract_items(g._get_page(s)[0], s, nav)
+                page = g._get_page(s)[0]
+                items = g.extract_items(page, s, nav)
             except RuntimeError:
                 continue
             n += len(items)
             with_date += sum(bool(i["published"]) for i in items)
-        r.update(ogloszen=n, z_data=with_date, stan="czyta" if n else "pusto" if secs else "bez_dzialu")
+            fresh = max([fresh] + [i["published"] for i in items if i["published"] and i["published"] <= r["data"]])
+            titles += [i["title"][:90] for i in items[:3]]
+            soup = BeautifulSoup(page, "lxml")
+            g._strip_layout(soup)
+            bodies += len(soup.get_text(" ", strip=True))
+        plats = sorted(p for p in g._tl.plats)[:5]
+        good = [t for t in titles if not g._ATTACH.search(t)]
+        limit = (date.today() - timedelta(days=90)).isoformat()
+        # "potwierdzone" tylko przy świeżym wpisie z datą; reszta to sygnał, co trzeba sprawdzić
+        stan = "potwierdzone" if fresh >= limit and good else "platforma" if plats and (n < 3 or not fresh) else \
+            "stare" if fresh else "niepewne" if n else "bez_dzialu" if not secs else "dzial_pusty" if bodies < 900 else "nieodczytane"
+        r.update(ogloszen=n, z_data=with_date, najnowsze=fresh or None, przyklady=titles[:3], platformy=plats, stan=stan)
     except Exception as e:  # noqa: BLE001 - jedna strona nie zatrzymuje reszty
         r["blad"] = str(e)[:140]
     return r
@@ -108,7 +125,7 @@ def crawl(data: str, part: int, parts: int, minutes: float, workers: int, out: s
     todo = plan(st)
     g.KNOWN.update(x["id"] for x in todo)
     g.KNOWN_HOSTS.update(re.split(r"[/?]", k)[0] for k in g.KNOWN)
-    done = load(st.root)
+    done = {k for k, r in load(st.root).items() if r.get("v") == VER}
     mine = [u for u in todo if u["grupa"] in groups and u["id"] not in done
             and zlib.crc32(server_group(g._host(u["www"])).encode()) % parts == part]
     print("plan:", dict(collections.Counter(u["grupa"] for u in todo)), "ta część:", len(mine))
@@ -139,17 +156,19 @@ def merge(data: str, files: list[str]):
     (d / "mapa.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
     total = collections.Counter(u["grupa"] for u in plan(st))
     C = collections.Counter
-    L = [f"# Mapa BIP-ów ({date.today().isoformat()})", "",
-         "| Grupa | Stron | Zmapowane | Czytamy | Dział jest, nic nie odczytano | Bez działu | Błąd strony |", "|---|---|---|---|---|---|---|"]
+    ST = ["potwierdzone", "platforma", "stare", "niepewne", "nieodczytane", "dzial_pusty", "bez_dzialu", "blad"]
+    HD = " | ".join(["potwierdzone", "na platformie", "tylko stare", "niepewne", "nieodczytane", "dział pusty", "bez działu", "błąd strony"])
+    rows2 = [r for r in rows if r.get("v") == VER]
+    L = [f"# Mapa BIP-ów ({date.today().isoformat()})", "", f"| Grupa | Stron | Zmapowane | {HD} |", "|" + "---|" * 11]
     names = {"A": "A – ogłaszali w BZP", "B": "B – mają dział zamówień", "C": "C – reszta"}
     for k in "ABC":
-        s = C(r["stan"] for r in rows if r["grupa"] == k)
-        L.append(f"| {names[k]} | {total[k]} | {sum(s.values())} | {s['czyta']} | {s['pusto']} | {s['bez_dzialu']} | {s['blad']} |")
-    L += ["", "## Systemy (grupa A)", "", "| System | Stron | Czytamy | Pusto | Bez działu |", "|---|---|---|---|---|"]
-    ok = [r for r in rows if r["grupa"] == "A" and r["stan"] != "blad"]
+        s = C(r["stan"] for r in rows2 if r["grupa"] == k)
+        L.append(f"| {names[k]} | {total[k]} | {sum(s.values())} | " + " | ".join(str(s[x]) for x in ST) + " |")
+    L += ["", "## Systemy (grupa A)", "", f"| System | Stron | {HD} |", "|" + "---|" * 10]
+    ok = [r for r in rows2 if r["grupa"] == "A" and r["stan"] != "blad"]
     for sysn, cnt in C(r["system"] for r in ok).most_common(40):
         s = C(r["stan"] for r in ok if r["system"] == sysn)
-        L.append(f"| {sysn} | {cnt} | {s['czyta']} | {s['pusto']} | {s['bez_dzialu']} |")
+        L.append(f"| {sysn} | {cnt} | " + " | ".join(str(s[x]) for x in ST) + " |")
     (d / "MAPA.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     print("\n".join(L))
     unk = [r for r in ok if r["system"] == "nieznany"]

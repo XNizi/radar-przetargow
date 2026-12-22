@@ -23,7 +23,7 @@ warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 
 def _ts(v: str) -> datetime:
@@ -45,7 +45,7 @@ SECTION = re.compile(
     r"zam[óo]wieni(a|ach)\b|informacj[ae] o zam[óo]wieni",
     re.I,
 )
-NOT_SECTION = re.compile(r"nieruchomo|plan (zam|postęp)|regulamin|sprawozdan|rejestr umów|"
+NOT_SECTION = re.compile(r"nieruchomo|plan\w* (zam|postęp)|konkurs\w* ofert|regulamin|sprawozdan|rejestr umów|"
                          r"interpelac|pracy|nabor|nabór|archiw|instrukc|poradnik|rodo|jak złożyć|"
                          r"sprzeda[żz]|dzier[żz]aw|najem|najmu", re.I)
 # menu z samymi obrazkami: rozpoznajemy dział po adresie
@@ -54,6 +54,12 @@ SECTION_HREF = re.compile(r"/[^?#]*(zamowieni|przetarg|zapytani)[^/?#]*/?($|\?)"
 BAD_BIP_LINK = re.compile(r"gov\.pl/web/bip|google\.|facebook\.|archive\.org|youtube\.|\.pdf($|\?)|"
                           r"/kontakt|mapa-strony|deklaracja|dostepnosc", re.I)
 DATE = re.compile(r"\b(\d{1,2})[.\-/](\d{1,2})[.\-/](20\d{2})\b|\b(20\d{2})-(\d{2})-(\d{2})\b")
+# działy podzielone na lata i "aktualne/archiwalne" (np. bip.hel.eu) - ogłoszenia są poziom niżej
+_YEAR = date.today().year
+SUBCAT = re.compile(rf"^\W*(rok )?({_YEAR}|{_YEAR + 1})( ?r\.?| rok)?\W*$|"
+                    rf"^(zam[óo]wienia|przetargi|post[ęe]powania|zapytania)[\w ]{{0,40}} ({_YEAR}|{_YEAR + 1})( ?r\.?| rok)?$|"
+                    r"^\W*(og[łl]oszenia |zam[óo]wienia |przetargi |post[ęe]powania |zapytania )?(\w+ )?(aktualn[ey]|bie[żz][ąa]ce|w toku|trwaj[ąa]ce|"
+                    r"og[łl]oszone|otwarte)( przetargi| zam[óo]wienia| post[ęe]powania| zapytania| og[łl]oszenia)?\W*$", re.I)
 SKIP_EXT = re.compile(r"\.(pdf|docx?|xlsx?|odt|ods|zip|rar|7z|jpg|jpeg|png|xml|xades|sig)$", re.I)
 
 # hosty obsługiwane przez dedykowane zbieracze albo platformy (nie obserwujemy ich tu).
@@ -239,7 +245,8 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
     nav = {_norm(u) for u, _ in _links(soup, final)}
     first, extra = [], ([], set(), "")
     for u, t in _links(soup, final):
-        if t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t) and not SKIP_EXT.search(u):
+        if t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t) and not SKIP_EXT.search(u) \
+                and not re.search(r"konkurs\w*[-_]ofert", u, re.I):
             n = _norm(u)
             if n not in first and n != _norm(final):
                 first.append(n)
@@ -275,7 +282,7 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
             continue
         for u, t in _links(sub, s):
             n = _norm(u)
-            if (t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t)
+            if (t and len(t) < 80 and (SECTION.search(t) or SUBCAT.search(t.strip())) and not NOT_SECTION.search(t)
                     and n not in sections and n not in nav and not SKIP_EXT.search(u)):
                 sections.append(n)
     return sections[:12], nav | extra[1], final
@@ -460,7 +467,7 @@ def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
     return out[:MAX_ITEMS]
 
 
-FINDER = 3  # wersja szukania działów; po podbiciu strony bez działu sprawdzamy od razu od nowa
+FINDER = 4  # wersja szukania działów; po podbiciu strony bez działu sprawdzamy od razu od nowa
 PARSER = 2  # po zmianie odczytu podbijamy numer: pierwsze przejście nowym odczytem to stan zastany, nie nowości
 
 
