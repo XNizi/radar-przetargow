@@ -408,6 +408,13 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             if k:
                 keyed[k].append(r["id"])
     hard = 0
+    # TED: sprostowanie to nowe ogłoszenie z nowym numerem, ale z tym samym identyfikatorem postępowania
+    ted: dict[str, str] = {}
+    for r in recs:
+        proc = (r.get("ext") or {}).get("procedure") if r["source"] == "ted" else None
+        if proc and dsu.find(ted.setdefault(proc, r["id"])) != dsu.find(r["id"]):
+            dsu.union(ted[proc], r["id"])
+            hard += 1
     for ids in keyed.values():
         for other in ids[1:]:
             if dsu.find(ids[0]) != dsu.find(other) and dsu.compatible(ids[0], other):
