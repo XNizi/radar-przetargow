@@ -35,11 +35,14 @@ class _DSU:
         self.deadlines: dict[str, set] = {}
         self.numbers: dict[str, set] = {}   # zbiory liczb z tytułów (numery spraw, lata, części)
         self.years: dict[str, set] = {}     # lata terminu/publikacji członków grupy
+        self.bzp: dict[str, set] = {}       # tytuły ogłoszeń BZP w grupie: dwa różne = dwa różne przetargi
         self.sigs: dict[str, dict] = {}     # źródło -> sygnatury spraw (DZP/TP/108/2026) w grupie
 
     def compatible(self, a, b, strict: bool = True) -> bool:
         """strict=False: dla par z modelu - termin mógł zostać przedłużony, a liczby w tytule model już ocenił."""
         ra, rb = self.find(a), self.find(b)
+        if self.two_notices(a, b):
+            return False
         da, db = self.deadlines.get(ra, set()), self.deadlines.get(rb, set())
         if strict and da and db and da != db:
             return False
@@ -62,6 +65,10 @@ class _DSU:
                 return False  # dwie różne sygnatury z tej samej platformy = dwa różne postępowania
         return True
 
+    def two_notices(self, a, b) -> bool:
+        x, y = self.bzp.get(self.find(a), set()), self.bzp.get(self.find(b), set())
+        return bool(x and y and not x & y)
+
     def find(self, x):
         self.p.setdefault(x, x)
         while self.p[x] != x:
@@ -74,6 +81,7 @@ class _DSU:
         if ra != rb:
             self.p[rb] = ra
             self.deadlines[ra] = self.deadlines.get(ra, set()) | self.deadlines.pop(rb, set())
+            self.bzp[ra] = self.bzp.get(ra, set()) | self.bzp.pop(rb, set())
             self.numbers[ra] = self.numbers.get(ra, set()) | self.numbers.pop(rb, set())
             self.years[ra] = self.years.get(ra, set()) | self.years.pop(rb, set())
             merged = dict(self.sigs.get(ra, {}))
@@ -356,7 +364,7 @@ def _tenant_links(recs: list[dict], dsu, seen: set | None = None) -> int:
             continue  # dwa jednakowo podobne przetargi jednego zamawiającego - nie zgadujemy
         if any(o > p - 0.15 for x in (a, b) for o in best[x] if o != p):
             continue
-        if dsu.find(a) != dsu.find(b):
+        if dsu.find(a) != dsu.find(b) and not dsu.two_notices(a, b):
             dsu.union(a, b)
             n += 1
     return n
@@ -380,6 +388,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
         dsu.find(r["id"])
         if r.get("deadline"):
             dsu.deadlines[r["id"]] = {r["deadline"][:10]}
+        if r["source"] == "bzp":
+            dsu.bzp[r["id"]] = {_norm(r.get("title") or "")}
         nums = _numbers(r.get("title"))
         if nums:
             dsu.numbers[r["id"]] = set(nums)
