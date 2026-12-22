@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 import traceback
 
-from . import buyers, classify, coverage, czas, dedupe, digest, meble, systemy
+from . import buyers, classify, coverage, czas, dedupe, digest, kompletnosc, meble, systemy
 from .sources import asystent, bk, bzp, ezamowienia, eb2b, finn, josephine, logintrade, marketplanet, platformazakupowa, pzpzeto, sidas, ted
 from .store import Store
 
@@ -180,6 +180,10 @@ def cmd_merge(args):
     except Exception:  # noqa: BLE001
         traceback.print_exc()
     cov = _coverage(store)
+    try:
+        kompletnosc.write(store, cov)
+    except Exception:  # noqa: BLE001
+        traceback.print_exc()
     path = digest.write(store, summary=summary, failed=failed, coverage=cov)
     log(f"scalono: nowych {new}; zestawienie: {path}")
     log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")

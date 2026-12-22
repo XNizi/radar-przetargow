@@ -214,7 +214,7 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
                 p["mamy"] += 1
                 p["przyblizenie"] += 1
                 continue
-        if len(p["braki"]) < 8:
+        if len(p["braki"]) < 25:
             p["braki"].append({"tytul": (r.get("title") or "")[:120], "zamawiajacy": r.get("buyer"),
                                "bzp": r["url"], "platforma": purl, "oczekiwane_id": eid})
     for name, p in out["platformy"].items():
