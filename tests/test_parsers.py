@@ -450,3 +450,14 @@ def test_pary_u_tego_samego_zamawiajacego(tmp_path):
     g = [{z["id"] for z in json.loads(x)["zrodla"]} for x in gzip.open(tmp_path / "views/przetargi.jsonl.gz", "rt")]
     assert {"bzp:1", "mp:1"} in g and {"bzp:4", "mp:4"} in g
     assert {"bzp:2"} in g and {"bzp:3"} in g
+
+
+def test_nietypowy_znak_w_tytule(tmp_path):
+    from radar.__main__ import main
+    a, d = tmp_path / "a", tmp_path / "dane"
+    st = Store(a)
+    st.upsert({"id": "pz:1", "source": "platformazakupowa", "kind": "nowe", "title": "Dostawa\u2028mebli\x85szkolnych"})
+    st.export(a / "out" / "records.jsonl")
+    (a / "out" / "summary.json").write_text(json.dumps({"summary": {}, "failed": []}))
+    assert main(["merge", "--data", str(d), str(a / "out")]) == 0
+    assert Store(d).has("pz:1") and (d / "KOMPLETNOSC.md").exists()

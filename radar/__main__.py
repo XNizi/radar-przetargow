@@ -28,7 +28,7 @@ def _platforms(store):
     p = store.root / "registry" / "buyers.jsonl"
     out = []
     if p.exists():
-        for line in p.read_text(encoding="utf-8").splitlines():
+        for line in p.read_text(encoding="utf-8").split("\n"):
             if line.strip():
                 b = json.loads(line)
                 for k in ("platform", "www"):
@@ -51,7 +51,7 @@ def _platforms(store):
 def _platform_urls(store) -> list[str]:
     """Same adresy platform podane w ogłoszeniach BZP (bez zwykłych stron www zamawiających)."""
     p = store.root / "registry" / "buyers.jsonl"
-    out = [json.loads(x).get("platform") for x in p.read_text(encoding="utf-8").splitlines() if x.strip()] if p.exists() else []
+    out = [json.loads(x).get("platform") for x in p.read_text(encoding="utf-8").split("\n") if x.strip()] if p.exists() else []
     out += [(r.get("ext") or {}).get("platform_url") for _, r in store._index.values() if r["source"] == "bzp"]
     return [u for u in out if u]
 
@@ -151,7 +151,7 @@ def cmd_merge(args):
     for d in sorted(Path(x) for x in args.inputs):
         rec_f = d / "records.jsonl"
         if rec_f.exists():
-            for line in rec_f.read_text(encoding="utf-8").splitlines():
+            for line in rec_f.read_text(encoding="utf-8").split("\n"):
                 if line.strip() and store.absorb(json.loads(line)):
                     new += 1
         sd = d / "state"

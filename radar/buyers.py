@@ -91,7 +91,7 @@ def collect(store, log=print, budget_min: float = 60, max_days_back: int = 365):
     path = store.root / "registry" / "buyers.jsonl"
     buyers = {}
     if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8").split("\n"):
             if line.strip():
                 b = json.loads(line)
                 buyers[b["key"]] = b
