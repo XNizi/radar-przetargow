@@ -11,14 +11,17 @@ import urllib3
 urllib3.util.connection.HAS_IPV6 = False
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-# format jak u Googlebota: zgodny z przeglądarkowym, ale jawnie mówi, że to bot i czyj
-UA = "Mozilla/5.0 (compatible; radar-przetargow/0.1; +https://github.com/XNizi/radar-przetargow)"
+# zwykły User-Agent przeglądarki (mniej blokad niż jawny bot)
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
 _session = requests.Session()
 _session.headers.update({
     "User-Agent": UA,
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "pl-PL,pl;q=0.9",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
 })
 _last_call: dict[str, float] = {}
 # serwery, o których wiemy (radar/systemy.py), że mają niepełny łańcuch certyfikatu; czytamy z nich tylko publiczne listy
