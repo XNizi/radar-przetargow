@@ -17,7 +17,7 @@ def write(store, cov: dict | None = None) -> None:
     today = date.today().isoformat()
     opened = {}
     for _, r in store._index.values():
-        if r.get("kind") == "nowe" and (r.get("deadline") or "")[:10] >= today:
+        if r.get("kind") == "nowe" and not (r.get("ext") or {}).get("zakonczone") and (r.get("deadline") or "")[:10] >= today:
             opened[r["source"]] = opened.get(r["source"], 0) + 1
     from .coverage import COLLECTED
     by_src = {v[0]: (cov or {}).get("platformy", {}).get(k) for k, v in COLLECTED.items()}

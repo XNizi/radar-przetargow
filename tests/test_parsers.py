@@ -461,3 +461,20 @@ def test_nietypowy_znak_w_tytule(tmp_path):
     (a / "out" / "summary.json").write_text(json.dumps({"summary": {}, "failed": []}))
     assert main(["merge", "--data", str(d), str(a / "out")]) == 0
     assert Store(d).has("pz:1") and (d / "KOMPLETNOSC.md").exists()
+
+
+def test_eb2b_zamkniete(tmp_path):
+    from datetime import date
+    from radar import dedupe
+    from radar.sources.eb2b import record, stage
+    a = {"id": 1, "name": "Utrzymanie zieleni", "company_name": "ZMSP", "publication_date": "2026-12-02 09:30:00",
+         "participation_requests_deadline": "2027-02-10 10:00:00", "status_name": "Zakończono etap składania ofert"}
+    assert stage(a)[1:] == (True, None)
+    b = {**a, "status_name": "Etap składania ofert", "current_stage_end_time": "2026-12-28 10:00:00"}
+    assert stage(b)[1:] == (False, "2026-12-28 10:00:00")
+    c = {**b, "status_name": "Oczekiwanie na rozpoczęcie etapu składania ofert"}
+    assert stage(c)[2] == "2027-02-10 10:00:00"
+    st = Store(tmp_path)
+    st.upsert(record("x.eb2b.com.pl", b))
+    st.upsert(record("x.eb2b.com.pl", a))  # ten sam przetarg dzień później: składanie ofert zakończone
+    assert dedupe.build(st, log=lambda *_: None, today=date(2026, 12, 20))["aktualnych"] == 0

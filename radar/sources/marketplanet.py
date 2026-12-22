@@ -94,6 +94,9 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
         cur = tenants.setdefault(host, {"slug": None, "buyer": o["buyer"], "nip": o["key"]})
         if not cur.get("slug"):
             cur["slug"] = next((m.group(1) for m in map(_PN.search, o["urls"]) if m), None)
+    for h in list(tenants):  # www.x.ezamawiajacy.pl to ten sam zamawiający co x.ezamawiajacy.pl
+        if h.endswith(".ezamawiajacy.pl") and (h.startswith(("www.", "demo.")) or h.count(".") > 2):
+            tenants.pop(h)
     todo = sorted(tenants.items())
     cursor = st.get("cursor", 0) % max(1, len(todo))
     order = todo[cursor:] + todo[:cursor]

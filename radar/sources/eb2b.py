@@ -10,6 +10,7 @@ Część zamawiających ma własną instancję (np. ilot.eb2b.com.pl) z tym samy
 Karta postępowania: /open-preview-auction.html/<id>/<slug>.  robots.txt: brak (404).
 """
 import json
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
@@ -32,10 +33,24 @@ def _ts(v):
     return v.replace(" ", "T") if v else None
 
 
+_DONE = re.compile(r"^\W*(zako[ńn]czon|rozstrzygni|uniewa[żz]ni|anulowan|wybran|zamkni)", re.I)
+_BEFORE = re.compile(r"^\W*oczekiwanie na rozpocz", re.I)
+
+
+def stage(a: dict) -> tuple[str, bool, str | None]:
+    """(status, czy już zamknięte, termin ofert). Pole participation_requests_deadline bywa datą na długo po końcu
+    składania ofert, dlatego przy trwającym etapie wierzymy dacie końca etapu, a zamkniętym nie dajemy terminu."""
+    status = " ".join((a.get("status_name") or "").split())
+    if _DONE.search(status):
+        return status, True, None
+    part, end = a.get("participation_requests_deadline"), a.get("current_stage_end_time")
+    return status, False, (part or end) if _BEFORE.search(status) else (end or part)
+
+
 def record(host: str, a: dict) -> dict:
     title = " ".join((a.get("name") or "").split())
     url = f"https://{host}/open-preview-auction.html/{a['id']}/{a.get('slug') or ''}".rstrip("/")
-    dl = a.get("participation_requests_deadline") or a.get("current_stage_end_time")
+    status, done, dl = stage(a)
     return {
         "id": f"eb2b:{host}:{a['id']}", "source": "eb2b",
         "kind": classify_title(title), "title": title,
@@ -44,7 +59,7 @@ def record(host: str, a: dict) -> dict:
         "published": _ts(a.get("publication_date")), "deadline": _ts(dl),
         "url": url, "docs_url": url,
         "ext": {"numer": a.get("auction_number"), "status": a.get("status_name"),
-                "otwarte": a.get("is_open"), "powyzej_progu": a.get("is_value_above_limit")},
+                "otwarte": a.get("is_open"), "zakonczone": done, "powyzej_progu": a.get("is_value_above_limit")},
     }
 
 
@@ -79,7 +94,7 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_
                 for a in rows:
                     pub = (a.get("publication_date") or "9")[:10]
                     old += pub < far
-                    dl = max(a.get("participation_requests_deadline") or "", a.get("current_stage_end_time") or "")[:10]
+                    dl = (stage(a)[2] or "")[:10]
                     if a.get("is_test") or a.get("is_hidden") or (pub < since and dl < today):
                         continue
                     opened += dl >= today

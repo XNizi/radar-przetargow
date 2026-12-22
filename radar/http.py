@@ -22,7 +22,7 @@ _session.headers.update({
 })
 _last_call: dict[str, float] = {}
 # serwery, o których wiemy (radar/systemy.py), że mają niepełny łańcuch certyfikatu; czytamy z nich tylko publiczne listy
-WEAK_CERT: set[str] = set()
+WEAK_CERT: set[str] = {"kmpsp_wroclaw.eb2b.com.pl"}  # podkreślnik w nazwie: certyfikat *.eb2b.com.pl go nie obejmuje
 
 # minimalna przerwa między zapytaniami do tego samego hosta (sekundy)
 DEFAULT_DELAY = 0.7

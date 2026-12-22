@@ -200,9 +200,15 @@ def province_name(r: dict) -> str | None:
     return v if v in _TERC.values() else None
 
 
+def _closed(m: dict) -> bool:
+    """Platforma sama mówi, że składanie ofert się skończyło (dziś podaje to eB2B)."""
+    return bool((m.get("ext") or {}).get("zakonczone"))
+
+
 def latest_deadline(members: list[dict]) -> str | None:
     """Najpóźniejszy termin z całej grupy: zamawiający przedłuża go na platformie, a w ogłoszeniu BZP zostaje stary.
     Przy tym samym dniu wybieramy wpis z godziną (TED podaje samą datę)."""
+    members = [m for m in members if not _closed(m)]
     ds = [m["deadline"].replace(" ", "T") for m in members if m.get("deadline")]
     if not ds:
         return None
@@ -221,7 +227,7 @@ def latest_deadline(members: list[dict]) -> str | None:
 
 def other_deadline(members: list[dict], shown: str | None) -> str | None:
     """Inny dzień terminu podany przez któreś źródło (najpóźniejszy z pozostałych) - do sprawdzenia przed ofertą."""
-    o = {m["deadline"][:10] for m in members if m.get("deadline")} - {(shown or "")[:10]}
+    o = {m["deadline"][:10] for m in members if m.get("deadline") and not _closed(m)} - {(shown or "")[:10]}
     return max(o) if o else None
 
 
@@ -245,6 +251,8 @@ def _current(members, deadline, today: date) -> bool:
     t = today.isoformat()
     if deadline:
         return deadline[:10] >= t
+    if any(map(_closed, members)):
+        return False
     years = [int(y) for m in members for y in _YEAR.findall(m.get("title") or "")]
     if years and max(years) < today.year:
         return False  # "... w 2024 r." bez terminu - stara sprawa
