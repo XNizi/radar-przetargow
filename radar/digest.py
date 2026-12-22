@@ -10,9 +10,6 @@ SOURCE_NAMES = {
     "bk": "Baza Konkurencyjności",
     "platformazakupowa": "platformazakupowa.pl",
     "logintrade": "Logintrade", "josephine": "ProEbiz (Josephine)", "eb2b": "eB2B", "sidas": "SIDAS PZP", "finn": "FINN e-ZP", "pzp": "PZP (ZETO)", "asystent": "Asystent Postępowania", "ezamawiajacy": "ezamawiajacy.pl (Marketplanet)",
-    "bip-govpl": "BIP-y na gov.pl",
-    "bip-ssdip": "BIP-y na *.bip.gov.pl",
-    "bip-www": "Inne BIP-y i strony zamawiających",
 }
 
 
@@ -38,8 +35,7 @@ def _current_ids(store) -> set[str] | None:
 
 def write(store, filters=None, summary=None, failed=None, coverage=None) -> str:
     today = date.today().isoformat()
-    recs = [r for r in store.new_records() if r["kind"] == "nowe" and _open(r, today)
-            and not (r.get("ext") or {}).get("baseline")]
+    recs = [r for r in store.new_records() if r["kind"] == "nowe" and _open(r, today)]
     current = _current_ids(store)
     if current is not None:
         recs = [r for r in recs if r["id"] in current]

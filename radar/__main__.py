@@ -1,7 +1,6 @@
 """Uruchamianie:
     python -m radar collect --data ../dane            # codzienny zbiór
     python -m radar collect --data ../dane --only bzp,bk
-    python -m radar registry --data ../dane           # rejestr ze spisu BIP
     python -m radar buyers --data ../dane             # zamawiający z historii BZP
 """
 import argparse
@@ -12,15 +11,11 @@ import time
 from pathlib import Path
 import traceback
 
-from . import buyers, coverage, cuw, czas, dedupe, digest, kpp, registry, rspo, meble, systemy
-from .sources import asystent, bk, bzp, ezamowienia, eb2b, finn, generic, josephine, logintrade, marketplanet, platformazakupowa, pzpzeto, samorzad, sidas, ssdip, ted
-from .units import all_units
+from . import buyers, coverage, czas, dedupe, digest, meble, systemy
+from .sources import asystent, bk, bzp, ezamowienia, eb2b, finn, josephine, logintrade, marketplanet, platformazakupowa, pzpzeto, sidas, ted
 from .store import Store
 
 ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "ezamawiajacy", "logintrade", "josephine", "eb2b", "sidas", "finn", "pzp", "asystent"]
-BIP = ["bip-govpl", "bip-ssdip", "bip-www"]  # wyłączone 22.12.2026, osobny tor (radar/mapa.py)
-if dedupe.BIP_ON:
-    ALL += BIP
 
 
 def log(msg):
@@ -46,15 +41,10 @@ def _platforms(store):
         if u and u not in seen:
             seen.add(u)
             out.append((u, {"name": r.get("buyer"), "key": r.get("buyer_nip")}))
-    # plus platformy znalezione w linkach na BIP-ach (zamawiający, których nie ma w BZP)
-    for f in (store.root / "state").glob("bip_generic*.json"):
-        try:
-            units = json.loads(f.read_text(encoding="utf-8")).get("units") or {}
-        except ValueError:
-            continue
-        for e in units.values():
-            for u in e.get("platforms") or []:
-                out.append((u, {}))
+    # plus adresy platform zebrane wcześniej poza BZP (zamawiający, których w BZP nie ma)
+    p = store.root / "registry" / "platformy.txt"
+    if p.exists():
+        out += [(u, {}) for u in p.read_text(encoding="utf-8").split()]
     return out
 
 
@@ -90,8 +80,6 @@ def cmd_collect(args):
                 n = bk.collect(store, log=log)
             elif name == "platformazakupowa":
                 n = platformazakupowa.collect(store, log=log)
-            elif name == "bip-govpl":
-                n = samorzad.collect(store, all_units(store, args.region), log=log, budget_min=args.bip_minutes)
             elif name == "ezamawiajacy":
                 n = marketplanet.collect(store, _platforms(store), log=log, budget_min=args.mp_minutes)
             elif name == "sidas":
@@ -108,11 +96,6 @@ def cmd_collect(args):
                 n = josephine.collect(store, log=log)
             elif name == "logintrade":
                 n = logintrade.collect(store, _platforms(store), log=log, budget_min=40)
-            elif name == "bip-www":
-                n = generic.collect(store, all_units(store, args.region), log=log, budget_min=args.www_minutes,
-                                    workers=args.workers, shard=_shard(args.shard))
-            elif name == "bip-ssdip":
-                n = ssdip.collect(store, all_units(store, args.region), log=log, budget_min=args.bip_minutes)
             else:
                 log(f"  nieznane źródło: {name}")
                 continue
@@ -130,8 +113,7 @@ def cmd_collect(args):
         for f in (store.root / "state").glob("*.json"):
             if before.get(f.name) != f.read_bytes():  # tylko stany źródeł, które ten przebieg zmienił
                 shutil.copy(f, out / "state" / f.name)
-        (out / "summary.json").write_text(json.dumps({"summary": summary, "failed": failed,
-                                                      "www_left": getattr(store, "www_left", 0)}), encoding="utf-8")
+        (out / "summary.json").write_text(json.dumps({"summary": summary, "failed": failed}), encoding="utf-8")
         log(f"eksport: {n} ogłoszeń do {out}")
         log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
         return 1 if failed else 0
@@ -162,17 +144,10 @@ def cmd_coverage(args):
     return 0
 
 
-def _shard(text):
-    if not text:
-        return None
-    i, n = (int(x) for x in text.split("/"))
-    return (i, n)
-
-
 def cmd_merge(args):
     """Scala wyniki równoległych przebiegów (katalogi z --export) w repo danych."""
     store = Store(args.data)
-    summary, failed, new, www_left = {}, [], 0, 0
+    summary, failed, new = {}, [], 0
     for d in sorted(Path(x) for x in args.inputs):
         rec_f = d / "records.jsonl"
         if rec_f.exists():
@@ -189,7 +164,6 @@ def cmd_merge(args):
             for k, v in s["summary"].items():
                 summary[k] = summary.get(k, 0) + v
             failed += [x for x in s["failed"] if x not in failed]
-            www_left += s.get("www_left", 0)
         else:
             failed.append(f"brak wyniku: {d.name}")
     czas.fix_old(store)
@@ -204,18 +178,8 @@ def cmd_merge(args):
         traceback.print_exc()
     cov = _coverage(store)
     path = digest.write(store, summary=summary, failed=failed, coverage=cov)
-    log(f"scalono: nowych {new}; zestawienie: {path}; stron BIP do dokończenia: {www_left}")
-    import os
-    if os.environ.get("GITHUB_OUTPUT"):
-        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-            fh.write(f"www_left={www_left}\n")
+    log(f"scalono: nowych {new}; zestawienie: {path}")
     log(f"podsumowanie: {summary}; błędy: {failed or 'brak'}")
-    return 0
-
-
-def cmd_registry(args):
-    store = Store(args.data)
-    registry.build(store, log=log, budget_min=args.minutes)
     return 0
 
 
@@ -225,26 +189,8 @@ def cmd_buyers(args):
     return 0
 
 
-def cmd_rspo(args):
-    store = Store(args.data)
-    n = rspo.collect(store, state_ids=[int(x) for x in args.states.split(",")], log=log)
-    log(f"RSPO: razem {n} placówek")
-    return 0
-
-
 def cmd_dedupe(args):
     dedupe.build(Store(args.data), log=log)
-    return 0
-
-
-def cmd_kpp(args):
-    kpp.collect(Store(args.data), log=log)
-    return 0
-
-
-def cmd_spis(args):
-    from .units import download_spis
-    download_spis(Store(args.data), log=log)
     return 0
 
 
@@ -257,12 +203,6 @@ def cmd_cru(args):
     return 0
 
 
-def cmd_obsluga(args):
-    store = Store(args.data)
-    cuw.build(store, log=log, budget_min=args.minutes)
-    return 0
-
-
 def main(argv=None):
     p = argparse.ArgumentParser(prog="radar")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -270,43 +210,25 @@ def main(argv=None):
     c.add_argument("--data", required=True)
     c.add_argument("--only")
     c.add_argument("--days", type=int, default=2)
-    c.add_argument("--bip-minutes", type=float, default=60)
-    c.add_argument("--region", help="tylko jednostki z województwa, np. śląskie")
-    c.add_argument("--www-minutes", type=float, default=150)
-    c.add_argument("--workers", type=int, default=8, help="wątki obserwatora stron")
     c.add_argument("--mp-minutes", type=float, default=45, help="budżet czasu dla ezamawiajacy")
-    c.add_argument("--shard", help="część stron do sprawdzenia, np. 0/6")
     c.add_argument("--export", help="katalog na wynik do scalenia (przebiegi równoległe)")
     cv = sub.add_parser("coverage")
     cv.add_argument("--data", required=True)
     m = sub.add_parser("merge")
     m.add_argument("--data", required=True)
     m.add_argument("inputs", nargs="+")
-    r = sub.add_parser("registry")
-    r.add_argument("--data", required=True)
-    r.add_argument("--minutes", type=float, default=300)
     b = sub.add_parser("buyers")
     b.add_argument("--data", required=True)
     b.add_argument("--minutes", type=float, default=60)
     b.add_argument("--days-back", type=int, default=365)
-    rs = sub.add_parser("rspo")
-    rs.add_argument("--data", required=True)
-    rs.add_argument("--states", default="12", help="id województw RSPO, 12 = śląskie")
     dd = sub.add_parser("dedupe")
     dd.add_argument("--data", required=True)
-    kp = sub.add_parser("kpp")
-    kp.add_argument("--data", required=True)
-    sp = sub.add_parser("spis")
-    sp.add_argument("--data", required=True)
     cr = sub.add_parser("cru", help="rejestr umów + test pokrycia")
     cr.add_argument("--data", required=True)
     cr.add_argument("--start", help="od kiedy radar zbiera (RRRR-MM-DD)")
     cr.add_argument("--tylko-test", action="store_true")
-    ob = sub.add_parser("obsluga")
-    ob.add_argument("--data", required=True)
-    ob.add_argument("--minutes", type=float, default=150)
     args = p.parse_args(argv)
-    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "registry": cmd_registry, "buyers": cmd_buyers, "rspo": cmd_rspo, "obsluga": cmd_obsluga, "spis": cmd_spis, "kpp": cmd_kpp, "dedupe": cmd_dedupe, "cru": cmd_cru}[args.cmd](args)
+    return {"collect": cmd_collect, "merge": cmd_merge, "coverage": cmd_coverage, "buyers": cmd_buyers, "dedupe": cmd_dedupe, "cru": cmd_cru}[args.cmd](args)
 
 
 if __name__ == "__main__":

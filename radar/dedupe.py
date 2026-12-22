@@ -1,7 +1,7 @@
 """Łączenie dubli: jeden przetarg = jeden wpis, niezależnie od tego, w ilu źródłach się pojawił.
 
 Ten sam przetarg często mamy 2-4 razy: ogłoszenie w BZP, ta sama sprawa na platformie
-(platformazakupowa, e-Zamówienia, Logintrade...), czasem w TED i jeszcze wpis na BIP-ie jednostki.
+(platformazakupowa, e-Zamówienia, Logintrade...), a czasem jeszcze w TED.
 Surowe ogłoszenia zostają nietknięte w notices/, a tu budujemy widok "przetargi" -> views/przetargi.jsonl.gz.
 
 Jak łączymy (od najpewniejszego):
@@ -9,7 +9,7 @@ Jak łączymy (od najpewniejszego):
 2. identyfikator postępowania e-Zamówień (ocds-148610-...) - BZP <-> e-Zamówienia
 3. adres postępowania z ogłoszenia BZP wskazujący konkretny przetarg na platformie (coverage.expected_id)
 4. przybliżenie: ten sam zamawiający + bardzo podobny tytuł (+ zgodny termin, jeśli oba go mają)
-Wpis główny wybieramy wg pewności źródła: BZP > e-Zamówienia > platformy > TED > Baza Konk. > BIP.
+Wpis główny wybieramy wg pewności źródła: BZP > e-Zamówienia > platformy > TED > Baza Konk.
 """
 import gzip
 import json
@@ -17,11 +17,11 @@ import re
 from collections import defaultdict
 from datetime import date, timedelta
 
-from .coverage import _norm, _tokens, expected_id, same_buyer, same_title
+from .coverage import _norm, expected_id, same_buyer, same_title
 from .match import Matcher
 
 PRIORITY = ["bzp", "ezamowienia", "platformazakupowa", "ezamawiajacy", "logintrade", "eb2b", "josephine",
-            "sidas", "finn", "pzp", "asystent", "ted", "bk", "bip-govpl", "bip-ssdip", "bip-www"]
+            "sidas", "finn", "pzp", "asystent", "ted", "bk"]
 _BZP_NO = re.compile(r"(20\d\d)\s*/\s*BZP\s*0*(\d{5,9})", re.I)
 _OCDS = re.compile(r"ocds-148610-[0-9a-f-]{36}")
 
@@ -45,7 +45,7 @@ class _DSU:
             return False
         na, nb = self.numbers.get(ra, set()), self.numbers.get(rb, set())
         if strict and _nums_conflict(na, nb):
-            return False  # np. BIP "20/2026" i BIP "22/2026" nie mogą trafić do jednej grupy przez wspólny BZP
+            return False  # np. "20/2026" i "22/2026" nie mogą trafić do jednej grupy przez wspólny BZP
         # tytuł z rokiem 2024 nie może dołączyć do przetargu z terminem/publikacją w 2026
         ya, yb = self.years.get(ra, set()), self.years.get(rb, set())
         if not strict and da & db:
@@ -111,16 +111,11 @@ _YEAR = re.compile(r"\b(20[12]\d)\b")
 
 def relevant(r: dict, today: date) -> bool:
     """Do widoku bierzemy ogłoszenia o nowych zakupach (bez wyników, zmian, unieważnień,
-    sprzedaży i dzierżawy nieruchomości; z BIP-ów tylko pozycje przechodzące filtr śmieci)."""
+    sprzedaży i dzierżawy nieruchomości)."""
     if r.get("kind") != "nowe":
         return False
     title = r.get("title") or ""
-    if _NOT_PURCHASE.search(title):
-        return False
-    if r["source"].startswith("bip-"):
-        from .sources.generic import clean_item_title
-        return bool(clean_item_title(title))
-    return True
+    return not _NOT_PURCHASE.search(title)
 
 
 _NUM = re.compile(r"\d+|\b[ivx]{1,4}\b", re.I)
@@ -177,13 +172,6 @@ def _words_conflict(a: str, b: str) -> bool:
     return bool(oa and ob)
 
 
-def _exact_title(a: dict, b: dict) -> bool:
-    """Identyczny tytuł po normalizacji (z numerami, bez skracania), min. 25 znaków."""
-    na = re.sub(r"\s*\([^)]*\)\s*$", "", _norm(a.get("title") or ""))
-    nb = re.sub(r"\s*\([^)]*\)\s*$", "", _norm(b.get("title") or ""))
-    return len(na) >= 25 and na == nb
-
-
 def _nip(v) -> str | None:
     """Tylko poprawny 10-cyfrowy NIP (REGON i śmieci w tym polu ignorujemy)."""
     d = re.sub(r"\D", "", v or "")
@@ -236,26 +224,12 @@ def other_deadline(members: list[dict], shown: str | None) -> str | None:
     return max(o) if o else None
 
 
-def _site(r: dict) -> str:
-    """Strona jednego zamawiającego. Na portalach wspólnych (gov.pl/web/<jednostka>, abip.pl/<jednostka>)
-    sam host to tysiące jednostek, więc dokładamy pierwszy człon ścieżki."""
-    from urllib.parse import urlparse
-    p = urlparse(r.get("url") or "")
-    h = (p.hostname or "").lower()
-    parts = [x for x in p.path.split("/") if x]
-    if h in ("www.gov.pl", "gov.pl", "samorzad.gov.pl"):
-        return h + "/" + "/".join(parts[1:2])
-    if h in ("www.biuletyn.abip.pl", "biuletyn.abip.pl"):
-        return h + "/" + "/".join(parts[:1])
-    return h
-
-
 _TITLE_DEADLINE = re.compile(r"termin\w*(?:\s+[a-ząćęłńóśźż]+){0,3}\s*:?\s*(?:do\s+)?(?:dnia\s+)?"
                              r"(\d{1,2})[.\-/](\d{1,2})[.\-/](20\d\d)", re.I)
 
 
 def title_deadline(title: str | None) -> str | None:
-    """BIP-y bez pola z terminem często mają go w tytule: '... Termin składania ofert: 01.12.2026 r.'"""
+    """Gdy źródło nie podało terminu, bywa on w tytule: '... Termin składania ofert: 01.12.2026 r.'"""
     m = _TITLE_DEADLINE.search(title or "")
     if not m:
         return None
@@ -265,9 +239,8 @@ def title_deadline(title: str | None) -> str | None:
         return None
 
 
-def _current(members, deadline, today: date, site_first: dict) -> bool:
-    """Czy przetarg jest "na teraz": termin ofert w przyszłości; bez terminu - świeża publikacja;
-    bez żadnej daty - pozycja, która pojawiła się na BIP-ie PO pierwszym skanie tej strony (w ost. 7 dniach)."""
+def _current(members, deadline, today: date) -> bool:
+    """Czy przetarg jest "na teraz": termin ofert w przyszłości; bez terminu - świeża publikacja."""
     t = today.isoformat()
     if deadline:
         return deadline[:10] >= t
@@ -278,28 +251,12 @@ def _current(members, deadline, today: date, site_first: dict) -> bool:
     tomorrow = (today + timedelta(days=1)).isoformat()
     pub = min((m["published"] for m in members if re.match(r"\d{4}-\d{2}-\d{2}", m.get("published") or "")
                and m["published"][:10] <= tomorrow), default=None)
-    if pub:
-        return pub[:10] >= recent
-    week = (today - timedelta(days=7)).isoformat()
-    for m in members:
-        fs = (m.get("first_seen") or "")[:10]
-        if (m.get("ext") or {}).get("baseline") or fs < week:
-            continue
-        # pozycja zebrana przy pierwszej wizycie na stronie to nie "nowość", tylko stan wyjściowy
-        if fs > site_first.get(_site(m), "9999"):
-            return True
-    return False
-
-
-# BIP-y wyłączone 22.12.2026 (dane za bardzo pomieszane). Stare wpisy zostają w bazie, ale nie trafiają na żadną listę.
-# Włączenie z powrotem: BIP_ON = True tutaj i ALL w __main__.py.
-BIP_ON = False
+    return bool(pub) and pub[:10] >= recent
 
 
 def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> dict:
     today = today or date.today()
-    recs = [rec for _, rec in store._index.values()
-            if relevant(rec, today) and (BIP_ON or not rec["source"].startswith("bip-"))]
+    recs = [rec for _, rec in store._index.values() if relevant(rec, today)]
     by_id = {r["id"]: r for r in recs}
     dsu = _DSU()
     for r in recs:
@@ -374,8 +331,6 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             for b in group[i + 1:]:
                 if a["source"] == b["source"]:
                     continue  # w obrębie jednego źródła dubli przybliżeniem nie łączymy (różne części, lata, szkoły)
-                if (a["source"].startswith("bip-") or b["source"].startswith("bip-")) and not _exact_title(a, b):
-                    continue  # BIP-y mają wiele podobnych spraw jednego urzędu - z BIP-em łączymy tylko identyczny tytuł
                 if _words_conflict(a.get("title") or "", b.get("title") or ""):
                     continue  # "artykułów gospodarczych" vs "artykułów łazienkowych", "Gminy Pokój" vs "Gminy Modliborzyce"
                 if _nums_conflict(set(_numbers(a.get("title"))), set(_numbers(b.get("title")))):
@@ -396,12 +351,6 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
                 dsu.union(a["id"], b["id"])
                 fuzzy += 1
 
-    site_first: dict[str, str] = {}
-    for r in recs:
-        if r["source"].startswith("bip-"):
-            h, fs = _site(r), (r.get("first_seen") or "")[:10]
-            if fs and fs < site_first.get(h, "9999"):
-                site_first[h] = fs
     clusters: dict[str, list[dict]] = defaultdict(list)
     for r in recs:
         clusters[dsu.find(r["id"])].append(r)
@@ -422,10 +371,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
             "deadline": deadline,
             "termin_inny": other_deadline(members, deadline),
             "first_seen": min((m.get("first_seen") or "9") for m in members),
-            "baseline": all((m.get("ext") or {}).get("baseline") for m in members),
             "bzp": next((k for k in map(_bzp_no, members) if k), None),
-            "aktualny": _current(members, max(filter(None, (deadline, other_deadline(members, deadline))), default=None),
-                                 today, site_first),
+            "aktualny": _current(members, max(filter(None, (deadline, other_deadline(members, deadline))), default=None), today),
             "zrodla": [{"source": m["source"], "id": m["id"], "url": m.get("url")} for m in members],
         })
     out.sort(key=lambda t: (t.get("deadline") or "", t["id"]))

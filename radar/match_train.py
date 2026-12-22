@@ -8,7 +8,7 @@ model jest oceniany na zamawiających, których nie widział. Nowy model zapisuj
 
 Uwaga po uczeniu: par bez terminu jest w danych mało, więc waga "termin_brak" potrafi się wahać, a od niej zależy
 łączenie z BIP-ami. Po każdym uczeniu porównaj liczbę połączeń z BIP i obejrzyj kilkadziesiąt nowych.
-Wagi z 21.12.2026 zostały przejrzane ręcznie (60 par z platform, 36 grup z terminami i BIP-ami).
+Wagi z 21.12.2026 zostały przejrzane ręcznie (60 par z platform, 36 grup z terminami).
 """
 import json
 import re
@@ -51,7 +51,7 @@ def main(data: str) -> int:
     for a, b in pos:
         link[a].add(b)
         link[b].add(a)
-    cand = m.candidates([r["id"] for r in recs if not r["source"].startswith("bip")])
+    cand = m.candidates([r["id"] for r in recs])
     X, y, g = [], [], []
     for a, b in pos:
         grp = str(by_id[a].get("buyer_nip") or by_id[a].get("buyer"))

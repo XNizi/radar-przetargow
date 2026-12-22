@@ -1,8 +1,7 @@
 name: Zbieranie ogłoszeń (codziennie)
-run-name: "${{ (github.event.inputs.only || github.event.inputs.region) && 'Zbieranie częściowe' || 'Zbieranie pełne' }}"
+run-name: "${{ github.event.inputs.only && 'Zbieranie częściowe' || 'Zbieranie pełne' }}"
 
-# Strony BIP: 18 równoległych zadań (limit GitHuba: 20 naraz; pozostałe 2 to "zrodla" i "ezamawiajacy") (każde swoją część hostów, każdy serwer
-# dalej dostaje zapytania po kolei z przerwą). Reszta źródeł idzie w zadaniu "zrodla".
+# Źródła idą w dwóch zadaniach: "zrodla" i "ezamawiajacy" (ok. 1000 zamawiających na jednym serwerze).
 # Na końcu zadanie "zapis" scala wszystko i robi jeden commit do repo z danymi.
 
 on:
@@ -19,18 +18,6 @@ on:
         description: "Tylko wybrane źródła, np. bzp,bk (puste = wszystkie)"
         required: false
         default: ""
-      region:
-        description: "Tylko BIP-y z województwa, np. śląskie (puste = cała Polska)"
-        required: false
-        default: ""
-      www_minutes:
-        description: "Budżet czasu obserwatora stron (min)"
-        required: false
-        default: "200"
-      kontynuacja:
-        description: "Numer dokończenia (ustawiane automatycznie, nie zmieniaj)"
-        required: false
-        default: "0"
       bzp_days:
         description: "Ile dni wstecz pobrać BZP/TED (domyślnie 2, max 14)"
         required: false
@@ -46,8 +33,6 @@ concurrency:
 
 env:
   ONLY: ${{ github.event.inputs.only }}
-  REGION: ${{ github.event.inputs.region }}
-  WWW: ${{ github.event.inputs.www_minutes }}
   BZP_DAYS: ${{ github.event.inputs.bzp_days }}
 
 jobs:
@@ -93,11 +78,11 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt
-      - name: Zbieraj (bez stron BIP)
+      - name: Zbieraj
         run: |
-          SRC=$(python -c "import os; from radar.__main__ import ALL; o=os.environ.get('ONLY') or ','.join(ALL); print(','.join(x for x in o.split(',') if x and x not in ('bip-www','ezamawiajacy','bip-govpl')))")
+          SRC=$(python -c "import os; from radar.__main__ import ALL; o=os.environ.get('ONLY') or ','.join(ALL); print(','.join(x for x in o.split(',') if x and x not in ('ezamawiajacy',)))")
           if [ -z "$SRC" ]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
-          python -m radar collect --data dane --only "$SRC" --days ${BZP_DAYS:-2} --bip-minutes 45 ${REGION:+--region $REGION} --export wynik
+          python -m radar collect --data dane --only "$SRC" --days ${BZP_DAYS:-2} --export wynik
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -134,74 +119,11 @@ jobs:
           path: wynik
           retention-days: 3
 
-  govpl:
-    needs: start
-    if: needs.start.outputs.go == '1' && contains(github.event.inputs.only, 'bip-govpl')  # BIP-y wyłączone; ruszają tylko na wyraźne żądanie
-    # ok. 3000 jednostek na jednym serwerze - osobne zadanie z dłuższym czasem
-    runs-on: ubuntu-latest
-    timeout-minutes: 260
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: XNizi/radar-przetargow-dane
-          token: ${{ secrets.DATA_REPO_TOKEN }}
-          path: dane
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - name: Jednostki na gov.pl
-        run: |
-          if [ -n "$ONLY" ] && [[ ",$ONLY," != *",bip-govpl,"* ]]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
-          python -m radar collect --data dane --only bip-govpl --bip-minutes 220 ${REGION:+--region $REGION} --export wynik
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: wynik-govpl
-          path: wynik
-          retention-days: 3
-
-  strony:
-    needs: start
-    if: needs.start.outputs.go == '1' && contains(github.event.inputs.only, 'bip-www')  # BIP-y wyłączone; ruszają tylko na wyraźne żądanie
-    runs-on: ubuntu-latest
-    timeout-minutes: 260
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: XNizi/radar-przetargow-dane
-          token: ${{ secrets.DATA_REPO_TOKEN }}
-          path: dane
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - name: Strony BIP, część ${{ matrix.part }}
-        run: |
-          if [ -n "$ONLY" ] && [[ ",$ONLY," != *",bip-www,"* ]]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
-          python -m radar collect --data dane --only bip-www --shard ${{ matrix.part }}/18 --workers 24 \
-            --www-minutes ${WWW:-200} ${REGION:+--region $REGION} --export wynik
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: wynik-strony-${{ matrix.part }}
-          path: wynik
-          retention-days: 3
-
   zapis:
-    needs: [start, zrodla, ezamawiajacy, govpl, strony]
+    needs: [start, zrodla, ezamawiajacy]
     if: always() && needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
     permissions:
-      actions: write
       contents: read
     timeout-minutes: 30
     steps:
@@ -221,7 +143,6 @@ jobs:
           pattern: wynik-*
           path: wyniki
       - name: Scal wyniki
-        id: merge
         run: python -m radar merge --data dane wyniki/*
       - name: Zapisz dane
         working-directory: dane
@@ -232,17 +153,3 @@ jobs:
           if git diff --cached --quiet; then echo "brak zmian"; exit 0; fi
           git commit -m "Dane $(date -u +%F)"
           for i in 1 2 3; do git pull --rebase && git push && break; sleep 10; done
-
-      - name: Dokończ strony BIP w kolejnym przebiegu
-        if: steps.merge.outputs.www_left != '' && steps.merge.outputs.www_left != '0'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          LEFT: ${{ steps.merge.outputs.www_left }}
-          NEXT: ${{ github.event.inputs.kontynuacja || '0' }}
-        run: |
-          N=$((NEXT + 1))
-          if [ "$N" -gt 6 ]; then echo "Limit 6 dokończeń - reszta jutro"; exit 0; fi
-          echo "Zostało $LEFT stron BIP - uruchamiam dokończenie nr $N"
-          gh api -X POST repos/${{ github.repository }}/actions/workflows/codziennie.yml/dispatches \
-            -f ref=main -f "inputs[only]=bip-www" -f "inputs[kontynuacja]=$N" \
-            -f "inputs[region]=${REGION}" -f "inputs[www_minutes]=${WWW:-240}"

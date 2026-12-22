@@ -9,7 +9,7 @@ Wyszukiwarka zwraca najwyżej 10 000 wyników na zapytanie i 50 na stronę, dlat
 
 Do czego to służy: TEST POKRYCIA. Każda umowa na meble/wyposażenie to zamówienie, które ktoś wygrał.
 Sprawdzamy, czy nasz radar miał to postępowanie, zanim umowę podpisano. Niezłapane pokazują,
-gdzie są dziury (BIP, którego nie czytamy, platforma, której nie znamy) albo że zapytania nie było publicznie.
+gdzie są dziury (platforma, której nie znamy, albo ogłoszenie tylko na stronie urzędu) albo że zapytania nie było publicznie.
 """
 import gzip
 import json
@@ -223,7 +223,7 @@ def markdown(res: dict) -> str:
         return "\n".join(L) + "\n"
     L += [f"**Złapane: {res['zlapane']} z {res['umow']} umów ({res['procent']}%)**, "
           f"wartościowo {_zl(res['wartosc_zlapana'])} z {_zl(res['wartosc'])}.", "",
-          "Niezłapane to albo dziura w radarze (BIP/platforma, której nie czytamy), albo zapytanie wysłane "
+          "Niezłapane to albo dziura w radarze (platforma lub strona urzędu, której nie czytamy), albo zapytanie wysłane "
           "tylko do wybranych firm. Przy dużych kwotach (powyżej ~160 tys. brutto) przetarg musiał być w BZP – "
           "taki brak to prawie na pewno nasze błędne dopasowanie.", "",
           "## Niezłapane", "", "| Zawarta | Zamawiający | Wartość | Przedmiot |", "|---|---|---|---|"]

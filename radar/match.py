@@ -36,8 +36,7 @@ class Doc:
 
     def __init__(self, r: dict):
         title = " ".join(html.unescape(html.unescape(r.get("title") or "")).split())
-        # wszystkie strony BIP traktujemy jak jedno źródło: gmina i jej ośrodek wieszają to samo na dwóch stronach
-        self.id, self.source = r["id"], ("bip" if r["source"].startswith("bip-") else r["source"])
+        self.id, self.source = r["id"], r["source"]
         self.published = (r.get("published") or "")[:10] or None
         self.sigs = {re.sub(r"\W", "", s).lower() for s in _SIG.findall(title)} | \
                     {re.sub(r"\W", "", str((r.get("ext") or {}).get(k) or "")).lower() for k in ("numer", "znak")}
@@ -191,27 +190,6 @@ class Matcher:
         doc = lambda d: any(w.startswith("dokumentac") for w in d.norm.split()[:4])
         return doc(a) != doc(b)
 
-    def bip_ok(self, ia: str, ib: str, p: float) -> bool:
-        """BIP rzadko podaje termin, a model nie miał z niego pewnych przykładów - tu wymagamy więcej:
-        wyższy wynik, ten sam zamawiający (albo ta sama sygnatura / bardzo długi wspólny tytuł) i świeży wpis."""
-        a, b = self.docs[ia], self.docs[ib]
-        if "bip" not in (a.source, b.source):
-            return True
-        if p < 0.85:
-            return False
-        f = dict(zip(FEATURES, self.features(a, b)))
-        if not (f["zam_cos"] >= 0.25 or f["sygnatura"] or (f["tytul_w_tytule"] and min(len(a.stems), len(b.stems)) >= 12)):
-            return False
-        bip, other = (a, b) if a.source == "bip" else (b, a)
-        ref = other.deadline or other.published
-        if bip.published and ref:
-            try:
-                days = (datetime.fromisoformat(ref) - datetime.fromisoformat(bip.published)).days
-            except ValueError:
-                return True
-            return days <= 150  # "Ochrona mienia" z 2023 r. to nie tegoroczny przetarg o tej samej nazwie
-        return True
-
     def links(self, ids: list[str], threshold: float, margin: float, blocked=None, group=None,
               threshold_same: float = 0.5) -> tuple[list, list]:
         """Pary do połączenia i pary niepewne.
@@ -220,12 +198,7 @@ class Matcher:
         i wyraźnie (o margin w skali logit) wyprzedza drugiego kandydata z tego samego źródła. Remis - np. dwa
         identyczne tytuły jednego szpitala - zostawiamy niepołączony. blocked(a, b) = zakaz (sprzeczne grupy).
         group(id) = już połączone wpisy (eB2B pokazuje przetarg pod dwoma adresami) nie konkurują ze sobą."""
-        base = group or (lambda x: x)
-
-        def grp(x):
-            d = self.docs[x]
-            # to samo zdanie na dwóch stronach BIP (gmina i jej ośrodek) to nie remis
-            return ("bip", d.norm) if d.source == "bip" and len(d.norm) >= 40 else base(x)
+        grp = group or (lambda x: x)
         lg: dict[tuple, float] = {}
         near = defaultdict(set)
         for i, js in self.candidates(ids).items():
@@ -259,6 +232,6 @@ class Matcher:
             p = 1 / (1 + math.exp(-min(30, v)))
             da, db = self.docs[i].deadline, self.docs[j].deadline
             lim = need_same if da and da == db else -0.85 if self.extended(i, j) else need  # -0.85 = 30%
-            ok = v >= lim and gap >= margin and self.bip_ok(i, j, p)
+            ok = v >= lim and gap >= margin
             (sure if ok else doubt).append((round(p, 4), i, j))
         return sorted(sure, reverse=True), sorted(doubt, reverse=True)

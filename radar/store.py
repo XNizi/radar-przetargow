@@ -3,7 +3,7 @@
 Układ katalogu danych:
   notices/RRRR/MM/DD.jsonl.gz  ogłoszenia, wg dnia pierwszego zauważenia (gzip:
                                małe pliki, GitHub nie przyjmuje plików > 100 MB)
-  registry/units.jsonl    rejestr zamawiających (BIP, NIP, region)
+  registry/buyers.jsonl   zamawiający z historii BZP (NIP, strona, platforma)
   state/*.json            stan zbieraczy (np. ostatnio sprawdzony dzień)
   digest/RRRR-MM-DD.md    dzienne zestawienie nowych ogłoszeń
 """
@@ -160,25 +160,3 @@ class Store:
         p = self.root / "state" / f"{name}.json"
         p.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True),
                      encoding="utf-8")
-
-    # ---------- rejestr ----------
-    def registry_path(self) -> Path:
-        return self.root / "registry" / "units.jsonl"
-
-    def load_registry(self) -> dict[int, dict]:
-        p = self.registry_path()
-        out = {}
-        if p.exists():
-            for line in p.read_text(encoding="utf-8").splitlines():
-                if line.strip():
-                    u = json.loads(line)
-                    out[u["id"]] = u
-        return out
-
-    def save_registry(self, units: dict[int, dict]):
-        p = self.registry_path()
-        tmp = p.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as fh:
-            for uid in sorted(units):
-                fh.write(json.dumps(units[uid], ensure_ascii=False, sort_keys=True) + "\n")
-        tmp.replace(p)

@@ -1,7 +1,7 @@
 """Pełna lista zamawiających z historii BZP.
 
 Każde ogłoszenie w BZP ma dane zamawiającego: nazwę, NIP/REGON, adres, rodzaj
-oraz adres strony internetowej (często BIP albo profil na platformie zakupowej)
+oraz adres strony internetowej (albo profil na platformie zakupowej)
 i adres platformy, na której prowadzi postępowania. Przechodząc ogłoszenia
 wstecz zbieramy więc wszystkich aktywnych zamawiających w Polsce.
 
@@ -45,7 +45,7 @@ def host_of(u: str | None) -> str | None:
     return h[4:] if h.startswith("www.") else h or None
 
 
-# grupowanie hostów w "systemy": platformy zakupowe i popularne systemy BIP
+# grupowanie hostów w "systemy": platformy zakupowe
 SYSTEMS = [
     ("platformazakupowa.pl", r"platformazakupowa\.pl$"),
     ("e-Zamówienia", r"ezamowienia\.gov\.pl$"),
@@ -56,17 +56,8 @@ SYSTEMS = [
     ("e-ProPublico", r"e-propublico\.pl$"),
     ("ProEbiz (Josephine)", r"proebiz\.com$"),
     ("SIDAS PZP", r"sidaspzp\.pl$"),
-    ("BIP gov.pl", r"(^|\.)gov\.pl$"),
-    ("bip.info.pl", r"bip\.info\.pl$"),
-    ("madkom", r"madkom\.pl$"),
     ("finn", r"finn\.pl$"),
     ("Asystent Postępowania", r"^asystent\.postepowania\.pl$"),
-    ("naszbip", r"naszbip\.pl$"),
-    ("4bip", r"4bip\.pl$"),
-    ("bipdlaszkol", r"bipdlaszkol\.pl$"),
-    ("biuletyn.net", r"biuletyn\.net$"),
-    ("idcom-jst", r"idcom-jst\.pl$"),
-    ("wojewódzki BIP", r"^bip\.(malopolska|lubelskie|slaskie|podkarpackie|warmia\.mazury|wrotapodlasia|pomorskie|kujawsko-pomorskie|wielkopolskie|lodzkie)\.pl$|bip\.[a-z-]+\.pl$"),
 ]
 
 

@@ -39,7 +39,7 @@ _PL_SLD = {"com", "net", "org", "edu", "gov", "info", "biz", "gmina", "powiat", 
 
 
 def server_group(host: str) -> str:
-    """Klucz "jednego serwera": wszystkie subdomeny tej samej domeny (np. *.bip.lubelskie.pl,
+    """Klucz "jednego serwera": wszystkie subdomeny tej samej domeny (np. *.logintrade.net,
     *.edupage.org, *.nv.pl) zwykle stoją na jednym serwerze z limitem połączeń z jednego IP."""
     p = (host or "").lower().split(".")
     if len(p) >= 3 and p[-1] == "pl" and p[-2] in _PL_SLD:
@@ -49,7 +49,7 @@ def server_group(host: str) -> str:
 
 def _wait(host: str, delay: float) -> None:
     # rezerwujemy kolejny wolny termin dla serwera pod blokadą, żeby kilka wątków
-    # nie uderzało w ten sam serwer naraz (bip.lubelskie.pl, edupage, szkolnastrona, finn itp.)
+    # nie uderzało w ten sam serwer naraz (logintrade, finn itp.)
     host = server_group(host)
     with _lock:
         now = time.time()
@@ -166,20 +166,3 @@ def post_json(url: str, payload: dict, *, delay: float = DEFAULT_DELAY, tries: i
                 break
             time.sleep(3 * (attempt + 1))
     raise RuntimeError(f"POST {url} nie powiódł się: {err}")
-
-
-def get_bytes(url: str, *, delay: float = DEFAULT_DELAY, timeout: int = 40, max_mb: float = 6) -> bytes:
-    """Plik (PDF, DOCX) z limitem rozmiaru, to samo tempo co get()."""
-    host = requests.utils.urlparse(url).hostname or ""
-    _wait(host, delay)
-    try:
-        with _session.get(url, timeout=timeout, stream=True) as r:
-            r.raise_for_status()
-            out = b""
-            for part in r.iter_content(65536):
-                out += part
-                if len(out) > max_mb * 1e6:
-                    raise RuntimeError(f"GET {url}: plik za duży")
-            return out
-    except requests.RequestException as e:
-        raise RuntimeError(f"GET {url} nie powiódł się: {_short_error(e)}") from None
