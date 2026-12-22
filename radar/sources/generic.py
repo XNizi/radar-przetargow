@@ -229,7 +229,7 @@ def _same_unit(bip: str, section: str) -> bool:
     root = re.sub(r"(\.html?|\.php|/)$", "", b.path.lower())
     if b.query and set(b.query.lower().split("&")) & set(s.query.lower().split("&")):
         return True
-    return len(root) > 4 and s.path.lower().startswith(root) and not b.query
+    return root not in ("", "/pl", "/bip", "/index", "/start") and s.path.lower().startswith(root) and not b.query
 
 
 def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], str]:
@@ -460,6 +460,7 @@ def extract_items(html: str, page_url: str, nav: set[str]) -> list[dict]:
     return out[:MAX_ITEMS]
 
 
+FINDER = 3  # wersja szukania działów; po podbiciu strony bez działu sprawdzamy od razu od nowa
 PARSER = 2  # po zmianie odczytu podbijamy numer: pierwsze przejście nowym odczytem to stan zastany, nie nowości
 
 
@@ -470,13 +471,15 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
     if "base" not in entry:
         age = 999  # strona, której nigdy nie udało się przeczytać - próbujemy od nowa
     elif not entry.get("sections"):
+        if entry.get("finder") != FINDER:
+            age = 999  # poprawione szukanie działu: od razu sprawdzamy ponownie strony, na których go nie było
         rediscover_days = 10 + zlib.crc32(u["bip"].encode()) % 8  # bez działu zaglądamy częściej, rozłożone na dni
     elif "finder" not in entry:
         rediscover_days = zlib.crc32(u["bip"].encode()) % 10  # nowe szukanie działów (także na BIP-ie), rozłożone na dni
     fresh_parser = entry.get("parser") != PARSER
     if age >= rediscover_days:
         sections, nav, base = _own_sections(u, *find_sections(u["bip"]))
-        entry = {"found": now.isoformat()[:19], "sections": sections, "base": base, "finder": 2,
+        entry = {"found": now.isoformat()[:19], "sections": sections, "base": base, "finder": FINDER,
                  "seen_sections": entry.get("seen_sections", [])}
     elif entry.get("sections"):
         # menu strony liczymy na bieżąco (nie trzymamy go w stanie - byłoby za duże)
@@ -488,7 +491,7 @@ def _watch_unit(u: dict, entry: dict, store, now, rediscover_days: int) -> tuple
                 raise
             # strona się przeniosła - szukamy działów od nowa od adresu z rejestru
             sections, nav, base = _own_sections(u, *find_sections(u["bip"]))
-            entry = {"found": now.isoformat()[:19], "sections": sections, "base": base, "finder": 2,
+            entry = {"found": now.isoformat()[:19], "sections": sections, "base": base, "finder": FINDER,
                      "seen_sections": entry.get("seen_sections", [])}
     else:
         nav = set()
