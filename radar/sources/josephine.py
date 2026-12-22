@@ -80,8 +80,9 @@ def _next_pages(html: str, current: str) -> list[str]:
     return urls
 
 
-def collect(store, log=print, max_pages: int = 60):
+def collect(store, log=print, max_pages: int = 400):
     seen_rows: set[str] = set()
+    complete = False
     # strony po kolei (1, 2, 3...) - stronicowanie pokazuje tylko kilka numerów naraz
     queue = [LIST_URL] + [PAGE_URL.format(n=n) for n in range(2, max_pages + 1)]
     seen_urls = set(queue)
@@ -97,6 +98,7 @@ def collect(store, log=print, max_pages: int = 60):
         rows = parse_list(html)
         fresh = [r for r in rows if r["id"] not in seen_rows]
         if not fresh:
+            complete = True  # doszliśmy do pustej strony, czyli do końca listy
             break
         for r in fresh:
             seen_rows.add(r["id"])
@@ -118,6 +120,7 @@ def collect(store, log=print, max_pages: int = 60):
     st = store.state("josephine")
     st["last_run"] = datetime.now(timezone.utc).isoformat()[:19]
     st["pages"] = pages
+    store.report("josephine", len(seen_rows), do_konca=complete)
     store.save_state("josephine", st)
     log(f"  josephine: stron {pages}, wierszy {len(seen_rows)}, nowych {new}")
     return new

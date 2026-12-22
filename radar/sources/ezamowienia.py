@@ -37,13 +37,16 @@ def _record(t: dict) -> dict:
     }
 
 
-def collect(store, log=print, max_pages: int = 60):
+def collect(store, log=print, max_pages: int = 160, days: int = 90):
     st = store.state("ezamowienia")
-    since = st.get("newest_seen")
-    if not since:
-        since = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()[:19]
-    newest = since
-    new = 0
+    # lista jest wg daty WSZCZĘCIA, a postępowania pojawiają się i zmieniają termin później, więc codziennie
+    # czytamy całe 90 dni wstecz (ok. 100 stron); starsze niż 30 dni zapisujemy tylko, gdy są jeszcze otwarte
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()[:19]
+    recent = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()[:19]
+    now = datetime.now(timezone.utc).isoformat()[:19]
+    newest = st.get("newest_seen") or since
+    new = opened = 0
+    done = False
     for page in range(1, max_pages + 1):
         batch = get_json(API, params={
             "SortingColumnName": "InitiationDate",
@@ -61,11 +64,17 @@ def collect(store, log=print, max_pages: int = 60):
             if init and init < since:
                 stop = True
                 continue
+            is_open = (t.get("submissionOffersDate") or "")[:19] > now
+            opened += is_open
+            if init < recent and not is_open and not store.has(f"ezp:{t['objectId']}"):
+                continue
             if store.upsert(_record(t)):
                 new += 1
-        log(f"  ezamowienia strona {page}: {len(batch)}")
         if stop:
+            done = True
             break
+    log(f"  ezamowienia: stron {page}, otwartych {opened}, nowych {new}")
+    store.report("ezamowienia", opened, do_konca=done)
     st["newest_seen"] = newest
     store.save_state("ezamowienia", st)
     return new

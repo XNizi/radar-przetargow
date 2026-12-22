@@ -48,8 +48,8 @@ def record(host: str, a: dict) -> dict:
     }
 
 
-def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_pages: int = 40,
-            budget_min: float = 30):
+def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_pages: int = 80,
+            budget_min: float = 60):
     t0 = time.time()
     st = store.state("eb2b")
     hosts = set(st.get("hosts", [])) | {MAIN}
@@ -59,10 +59,13 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_
             hosts.add(h)
     hosts |= set(own(store, "eb2b", urls))  # własne domeny z tym samym programem (przetargi.akmf.pl)
     since = (date.today() - timedelta(days=days)).isoformat()
-    new, errors = 0, {}
+    # otwarte postępowania miewają długie terminy - szukamy ich 120 dni wstecz
+    far, today = (date.today() - timedelta(days=120)).isoformat(), date.today().isoformat()
+    new, opened, skipped, errors = 0, 0, [], {}
     for h in sorted(hosts):
         if time.time() - t0 > budget_min * 60:
             log("  eb2b: koniec budżetu czasu")
+            skipped = [x for x in sorted(hosts) if x >= h]
             break
         try:
             for page in range(1, max_pages + 1):
@@ -74,14 +77,15 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_
                     break
                 old = 0
                 for a in rows:
-                    if (a.get("publication_date") or "9")[:10] < since:
-                        old += 1
+                    pub = (a.get("publication_date") or "9")[:10]
+                    old += pub < far
+                    dl = max(a.get("participation_requests_deadline") or "", a.get("current_stage_end_time") or "")[:10]
+                    if a.get("is_test") or a.get("is_hidden") or (pub < since and dl < today):
                         continue
-                    if a.get("is_test") or a.get("is_hidden"):
-                        continue
+                    opened += dl >= today
                     if store.upsert(record(h, a)):
                         new += 1
-                if old == len(rows):
+                if old == len(rows) or len(rows) < 100:
                     break
         except (RuntimeError, ValueError) as e:
             errors[h] = str(e)[-200:]
@@ -89,6 +93,7 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_
     st["errors"] = errors
     st["last_run"] = datetime.now(timezone.utc).isoformat()[:19]
     store.save_state("eb2b", st)
+    store.report("eb2b", opened, zrodel=len(hosts), bledy=list(errors) + skipped)
     log(f"  eb2b: {len(hosts)} instancji, nowych {new}, z błędem {len(errors)}")
     if errors and len(errors) == len(hosts):
         raise RuntimeError(f"eb2b: wszystkie instancje z błędem, np. {next(iter(errors.values()))}")

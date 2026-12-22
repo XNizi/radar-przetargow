@@ -2,7 +2,8 @@
 
 Publiczna lista (bez logowania), renderowana po stronie serwera:
   /rejestracja/ustawowe.html?status=aktualne        postępowania prowadzone na platformie
-  /rejestracja/zapytania_email.html?status=aktualne zapytania ofertowe (jeśli zamawiający je publikuje)
+  /rejestracja/przetargi.html?status=aktualne       małe zapytania i postępowania poza PZP (osobna lista!)
+Po 30 wierszy na stronę, dalej ?page=2, 3...
 Tabela <table class="przetargi">: nazwa (link /zapytania_email,<id>,<hash>.html), znak sprawy,
 data założenia, termin składania, zamawiający, status.
 robots.txt blokuje tylko /zalaczniki/ i /DocumentService - z nich nie korzystamy.
@@ -18,7 +19,7 @@ from bs4 import BeautifulSoup
 from ..classify import classify_title
 from ..http import get
 
-LISTS = {"ustawowe": "PZP", "zapytania_email": "zapytania ofertowe"}
+LISTS = {"ustawowe": "PZP", "przetargi": "poza PZP"}
 _ID = re.compile(r"/zapytania_email,(\d+),")
 
 
@@ -61,7 +62,7 @@ def parse_list(html: str) -> list[dict]:
     return out
 
 
-def collect(store, urls: list[tuple[str, dict]], log=print, budget_min: float = 60):
+def collect(store, urls: list[tuple[str, dict]], log=print, budget_min: float = 110):
     """urls: [(adres zamawiającego na platformie, dane zamawiającego)]."""
     t0 = time.time()
     st = store.state("logintrade")
@@ -73,7 +74,11 @@ def collect(store, urls: list[tuple[str, dict]], log=print, budget_min: float = 
     todo = sorted(tenants)
     cursor = st.get("cursor", 0) % max(1, len(todo))
     order = todo[cursor:] + todo[:cursor]
-    new = done = errors = 0
+    new = done = errors = opened = 0
+    failed = []
+    for t in tenants.values():  # 404 bywa chwilowe - raz w tygodniu sprawdzamy listy od nowa
+        if datetime.now(timezone.utc).weekday() == 6:
+            t.pop("no_lists", None)
     log(f"  logintrade: {len(todo)} zamawiających, start od #{cursor}")
     for h in order:
         if time.time() - t0 > budget_min * 60:
@@ -85,15 +90,23 @@ def collect(store, urls: list[tuple[str, dict]], log=print, budget_min: float = 
             for kind, label in LISTS.items():
                 if kind in cur.get("no_lists", []):
                     continue
+                rows, ids = [], set()
                 try:
-                    html = get(f"https://{h}/rejestracja/{kind}.html", params={"status": "aktualne"},
-                               delay=2.0, timeout=60)
+                    for page in range(1, 21):
+                        html = get(f"https://{h}/rejestracja/{kind}.html",
+                                   params={"status": "aktualne", **({"page": page} if page > 1 else {})}, delay=1.5, timeout=60)
+                        part = [r for r in parse_list(html) if r["id"] not in ids]
+                        ids |= {r["id"] for r in part}
+                        rows += part
+                        if len(part) < 30:
+                            break
                 except RuntimeError as e:
                     if "HTTP 404" in str(e):
                         cur.setdefault("no_lists", []).append(kind)
                         continue
                     raise
-                for r in parse_list(html):
+                opened += len(rows)
+                for r in rows:
                     if store.upsert({
                         "id": f"lt:{h}:{r['id']}", "source": "logintrade",
                         "kind": classify_title(r["title"]), "title": r["title"],
@@ -107,8 +120,10 @@ def collect(store, urls: list[tuple[str, dict]], log=print, budget_min: float = 
         except RuntimeError as e:
             cur["error"] = str(e)[-200:]
             errors += 1
+            failed.append(h)
     st["cursor"] = (cursor + done) % max(1, len(todo))
     st["last_run"] = datetime.now(timezone.utc).isoformat()[:19]
     store.save_state("logintrade", st)
+    store.report("logintrade", opened, zrodel=len(todo), bledy=failed + order[done:])
     log(f"  logintrade: sprawdzono {done}, nowych {new}, z błędem {errors}")
     return new

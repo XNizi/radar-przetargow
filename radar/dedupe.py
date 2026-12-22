@@ -101,11 +101,12 @@ def _ocds(r: dict) -> str | None:
 
 
 # sprzedaż / dzierżawa / oddanie w najem majątku jednostki - to nie są zakupy
-_NOT_PURCHASE = re.compile(r"sprzeda[żz]y? (nieruchomo|dzia[łl]k|lokal|samochod|pojazd|sk[łl]adnik|drewna|mienia)|"
-                           r"przetarg\w* (ustn|na sprzeda[żz]|na dzier[żz]aw|na najem)|dzier[żz]aw|zbyci[ae]|licytac|"
-                           r"oddani[ae] w (najem|u[żz]yczenie)|najem (lokal|nieruchomo|pomieszcz|grunt|powierzchni|dzia[łl]k)|"
-                           r"na najem (lokal|pomieszcz|powierzchni)|przetarg\w* pisemn\w*.{0,40}na sprzeda[żz]|"
-                           r"na najem,? na okres|w trybie bezprzetargowym|sprzeda[żz]y? .{0,40}(mienia|majątku)", re.I)
+_REAL = r"(nieruchomo|dzia[łl][ek]|lokal|grunt|pomieszcz|powierzchni|teren|hal[iaę]|gara[żz]|budynk|obwod|obiekt|pawilon|kiosk|sto[łl][óo]wk|bufet)"
+_NOT_PURCHASE = re.compile(
+    r"^[^,;]{0,60}\bsprzeda[żz]y? (nieruchomo|dzia[łl]k|lokal|samochod|pojazd|sk[łl]adnik|drewna|mienia|[śs]rodk\w* trwa[łl]|z[łl]omu)|"
+    r"przetarg\w* (ustn|na sprzeda[żz]|na najem)|przetarg\w* pisemn\w*.{0,40}na (sprzeda[żz]|najem|dzier[żz]aw)|"
+    r"^[^,;]{0,60}\b(dzier[żz]aw\w*|(?<!wy)najem\w*|najmu|oddani[ae] w (najem|dzier[żz]aw\w*|u[żz]yczenie)) (\w+ ){0,2}?" + _REAL + r"|"
+    r"w trybie bezprzetargowym|\bzbyci[ae] (nieruchomo|mienia|udzia)", re.I)
 _YEAR = re.compile(r"\b(20[12]\d)\b")
 
 
@@ -254,6 +255,114 @@ def _current(members, deadline, today: date) -> bool:
     return bool(pub) and pub[:10] >= recent
 
 
+def _stems(title: str) -> list[str]:
+    """Słowa tytułu bez sygnatury; skróty zostają ("dok.", "proj."), bo porównujemy początki słów."""
+    return list(dict.fromkeys(w for w in _norm(" ".join(_core_words(title or "")) or title or "").split()
+                              if len(w) >= 3 and not w.isdigit()))
+
+
+def abbrev_sim(a: str, b: str, skip: str = "") -> tuple[float, float, int]:
+    """Jaka część słów krótszego i dłuższego tytułu ma odpowiednik w drugim (i ile słów ma krótszy). "Wyk. dok. proj." ~ "Wykonanie dokumentacji
+    projektowej"; literówki i odmiana ("wzory"/"wzorów") też przechodzą, bo liczy się wspólny początek.
+    skip = nazwa zamawiającego: jej słowa niczego nie dowodzą (wszystkie przetargi szpitala mają "szpital")."""
+    no = {w[:5] for w in _norm(skip).split() if len(w) >= 4}
+    x, y = sorted(([w for w in _stems(t) if w[:5] not in no] for t in (a, b)), key=len)
+    if len(x) < 2:
+        return 0.0, 0.0, len(x)
+
+    def hit(w, other):
+        return any(v.startswith(w[:5]) or w.startswith(v) for v in other)
+    return sum(hit(w, y) for w in x) / len(x), sum(hit(w, x) for w in y) / len(y), len(x)
+
+
+def _tenant_links(recs: list[dict], dsu, seen: set | None = None) -> int:
+    """BZP -> wpis na platformie tego samego zamawiającego (ten sam host albo - na platformazakupowa.pl - ta sama
+    nazwa). Łączymy tylko jednoznaczną parę: ten sam termin i większość słów albo prawie ten sam tytuł.
+    seen zbiera ogłoszenia BZP, które na platformie na pewno są, także gdy nie wiadomo, który z dwóch podobnych
+    wpisów jest właściwy (do pomiaru pokrycia)."""
+    from urllib.parse import urlparse
+    host = lambda u: (urlparse(u or "").hostname or "").lower().removeprefix("www.")
+    by_host, by_stem = defaultdict(list), defaultdict(list)
+    for r in recs:
+        if r["source"] in ("bzp", "ted", "bk", "ezamowienia"):
+            continue
+        if r["source"] == "platformazakupowa":
+            for w in {w[:5] for w in _stems(r.get("title"))}:
+                by_stem[w].append(r)
+        else:
+            by_host[host(r.get("url"))].append(r)
+    src_of = defaultdict(set)
+    for r in recs:
+        src_of[dsu.find(r["id"])].add(r["source"])
+    pairs = []
+    for r in recs:
+        u = (r.get("ext") or {}).get("platform_url") if r["source"] == "bzp" else None
+        h = host(u)
+        if not h:
+            continue
+        day = (r.get("deadline") or "")[:10]
+        if h == "platformazakupowa.pl":
+            # kandydaci mają wspólne co najmniej 2 rzadsze słowa tytułu
+            hits = defaultdict(int)
+            pool = {}
+            for w in {w[:5] for w in _stems(r.get("title"))}:
+                if len(by_stem.get(w, ())) <= 400:
+                    for c in by_stem.get(w, ()):
+                        hits[c["id"]] += 1
+                        pool[c["id"]] = c
+            cand = [pool[i] for i, k in hits.items() if k >= 2]
+        else:
+            cand = by_host.get(h, [])
+        if not cand:
+            continue
+        done = cand[0]["source"] in src_of[dsu.find(r["id"])]
+        if done:
+            if seen is not None:
+                seen.add(r["id"])
+            continue
+        for c in cand:
+            s, back, words = abbrev_sim(r.get("title"), c.get("title"), r.get("buyer") or "")
+            cd = c.get("deadline") or ""
+            same = bool(day) and cd[:10] == day
+            equal = _norm(r.get("title") or "") == _norm(c.get("title") or "")
+            # ta sama godzina terminu: wystarczy 65% słów; sam dzień: 80%; inny termin (przedłużony): prawie to samo
+            good = s >= 0.65 if same and cd[:16] == r["deadline"][:16] else s >= 0.8 if same else \
+                (s >= 0.8 and back >= 0.6 and words >= 3)
+            if h == "platformazakupowa.pl" and good and not same_buyer(r.get("buyer") or "", c.get("buyer") or ""):
+                # ogłasza urząd miasta, a zamawia np. MOPS: bez zgodnej nazwy żądamy prawie identycznego tytułu i godziny
+                good = same and cd[:16] == r["deadline"][:16] and s >= 0.9 and back >= 0.7 and words >= 5
+                equal = equal and good
+            if (good or (equal and (same or not cd))) and not _part_conflict(r.get("title"), c.get("title")):
+                if seen is not None:
+                    seen.add(r["id"])
+                if "bzp" in src_of[dsu.find(c["id"])]:
+                    continue  # ten wpis ma już swoje ogłoszenie w BZP (BZP bywa publikowane dwa razy)
+                pairs.append((max(s, float(equal)) + (0.3 if same else 0) + (0.05 if same and cd == r["deadline"] else 0), r["id"], c["id"]))
+    best = defaultdict(list)
+    for p, a, b in pairs:
+        best[a].append(p)
+        best[b].append(p)
+    n = 0
+    for p, a, b in sorted(pairs, reverse=True):
+        if any(best[x].count(p) > 1 for x in (a, b)):
+            continue  # dwa jednakowo podobne przetargi jednego zamawiającego - nie zgadujemy
+        if any(o > p - 0.15 for x in (a, b) for o in best[x] if o != p):
+            continue
+        if dsu.find(a) != dsu.find(b):
+            dsu.union(a, b)
+            n += 1
+    return n
+
+
+_PART = re.compile(r"(?:cz[ęe][śs][ćc]|cz\.|etap|pakiet|zadanie|nr)\s*(?:nr\s*)?([ivx]+|\d+)\b", re.I)
+
+
+def _part_conflict(a: str | None, b: str | None) -> bool:
+    """"Część 1" i "część 2" (albo etap, pakiet, nr) to różne postępowania."""
+    x, y = ({v.lower() for v in _PART.findall(t or "")} for t in (a, b))
+    return bool(x and y and not x & y)
+
+
 def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> dict:
     today = today or date.today()
     recs = [rec for _, rec in store._index.values() if relevant(rec, today)]
@@ -297,6 +406,10 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
         if eid and eid in by_id and dsu.find(eid) != dsu.find(r["id"]):
             dsu.union(r["id"], eid)
             linked += 1
+
+    # 3b. BZP podaje, u kogo na platformie szukać - w obrębie jednego zamawiającego wystarczy słabsze podobieństwo
+    seen: set[str] = set()
+    tenant = _tenant_links(recs, dsu, seen)
 
     # 4. model (radar/match.py): te same przetargi zapisane inaczej, także z terminem przedłużonym na platformie
     since = (today - timedelta(days=fuzzy_days)).isoformat()
@@ -383,8 +496,8 @@ def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> 
     multi = sum(1 for t in out if len(t["zrodla"]) > 1)
     stats = {"ogloszen": len(recs), "przetargow": len(out), "zlaczone_z_kilku_zrodel": multi,
              "aktualnych": sum(1 for t in out if t["aktualny"]),
-             "laczen": {"numer_bzp_lub_ocds": hard, "adres_platformy": linked, "model": modeled, "reguly": fuzzy},
-             "watpliwych_par": len(doubt)}
+             "laczen": {"numer_bzp_lub_ocds": hard, "adres_platformy": linked, "zamawiajacy_platformy": tenant, "model": modeled, "reguly": fuzzy},
+             "watpliwych_par": len(doubt), "na_platformie": sorted(seen)}
     store.save_state("dedupe", stats)
     log(f"dedupe: {len(recs)} ogłoszeń -> {len(out)} przetargów ({multi} z kilku źródeł), "
         f"aktualnych {stats['aktualnych']}; {stats['laczen']}")

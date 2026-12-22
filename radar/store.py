@@ -149,6 +149,15 @@ class Store:
     def new_records(self) -> list[dict]:
         return [self._index[i][1] for i in self.new_ids]
 
+    # ---------- kompletność ----------
+    def report(self, src: str, odczytane: int, lista: int | None = None, do_konca: bool = True,
+               zrodel: int | None = None, bledy: list | None = None):
+        """Czy zbieracz przeczytał wszystko (state/lista_<źródło>.json). lista = ile pozycji podaje sama platforma
+        (None, gdy nie podaje), do_konca = czy doszliśmy do końca listy, bledy = zamawiający bez odpowiedzi."""
+        self.save_state(f"lista_{src}", {"kiedy": now_iso()[:19], "odczytane": odczytane, "na_platformie": lista,
+                                         "do_konca": bool(do_konca), "zamawiajacych": zrodel,
+                                         "bez_odpowiedzi": sorted(set(bledy or []))})
+
     # ---------- stan ----------
     def state(self, name: str) -> dict:
         p = self.root / "state" / f"{name}.json"

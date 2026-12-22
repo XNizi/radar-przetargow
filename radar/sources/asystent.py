@@ -43,6 +43,7 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 30, max_
             orgs.setdefault(k, {})
             orgs.setdefault(k.split("/")[0], {})  # organizacja nadrzędna też może mieć własne postępowania
     since, today, new, errors = (date.today() - timedelta(days=days)).isoformat(), date.today().isoformat(), 0, 0
+    opened, failed = 0, []
     for k, e in sorted(orgs.items()):
         base = API + k.replace("/org/", "/other_entity/")
         try:
@@ -56,6 +57,7 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 30, max_
                 stale = 0
                 for o in rows:
                     r = record(o, k, e.get("name"), e.get("nip"))
+                    opened += (r["deadline"] or "")[:10] >= today
                     if (r["published"] or "9")[:10] < since and (r["deadline"] or "")[:10] < today:
                         stale += 1
                         continue
@@ -66,7 +68,9 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 30, max_
         except RuntimeError as x:
             e["error"] = str(x)[-160:]
             errors += 1
+            failed.append(k)
     st["last_run"] = datetime.now(timezone.utc).isoformat()[:19]
     store.save_state("asystent", st)
+    store.report("asystent", opened, zrodel=len(orgs), bledy=failed)
     log(f"  asystent: {len(orgs)} zamawiających, nowych {new}, z błędem {errors}")
     return new

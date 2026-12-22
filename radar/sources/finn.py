@@ -22,7 +22,7 @@ TYPES = {"DOST": "Dostawy", "USLU": "Usługi", "ROBO": "Roboty budowlane"}
 
 def tenant(url: str) -> str | None:
     h = (urlparse(url if "://" in (url or "") else "https://" + (url or "")).hostname or "").lower()
-    return h if h.endswith(".e-zp.finn.pl") else None
+    return h if h.endswith(".e-zp.finn.pl") and not h.startswith("pomoc.") else None
 
 
 def _ts(v):
@@ -50,7 +50,7 @@ def record(host: str, p: dict, buyer: str | None) -> dict:
     }
 
 
-def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 30, budget_min: float = 20):
+def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 30, budget_min: float = 40):
     t0 = time.time()
     st = store.state("finn")
     tenants = st.setdefault("tenants", {})
@@ -61,21 +61,30 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 30, budg
     for h, o in own(store, "finn", urls).items():  # własne domeny z tym samym programem (e-zp.pawlowice.pl)
         tenants.setdefault(h, {"buyer": o["buyer"]})
     since = (date.today() - timedelta(days=days)).isoformat()
-    new = errors = 0
+    new = errors = opened = 0
+    today, failed = date.today().isoformat(), []
+    tenants.pop("pomoc.e-zp.finn.pl", None)  # strona pomocy, nie zamawiający
     for h in sorted(tenants):
         if time.time() - t0 > budget_min * 60:
             log("  finn: koniec budżetu czasu")
             break
         try:
-            data = post_json(f"https://{h}/graphql", {
-                "operationName": "procurements", "query": QUERY,
-                "variables": {"pagination": {"page": 0, "pageSize": 50, "sort": {"type": "DEFAULT", "order": "desc"}},
-                              "filters": {"onlyMyProcurements": None, "completed": False, "competition": False}},
-            }, delay=2.0, timeout=60)
-            for p in ((data.get("data") or {}).get("procurements") or {}).get("content") or []:
+            rows, pages, n = [], 1, 0
+            while n < min(pages, 12):
+                data = post_json(f"https://{h}/graphql", {
+                    "operationName": "procurements", "query": QUERY,
+                    "variables": {"pagination": {"page": n, "pageSize": 50, "sort": {"type": "DEFAULT", "order": "desc"}},
+                                  "filters": {"onlyMyProcurements": None, "completed": False, "competition": False}},
+                }, delay=2.0, timeout=60)
+                pr = (data.get("data") or {}).get("procurements") or {}
+                pages, n = (pr.get("pageInfo") or {}).get("totalPages") or 1, n + 1
+                rows += pr.get("content") or []
+            for p in rows:
                 if not p.get("published") or p.get("withdrawn"):
                     continue
-                if (p.get("bipPublishDate") or "9")[:10] < since:
+                dl = max(p.get("submittingOffersDeadline") or "", p.get("submittingApplicationsDeadline") or "")[:10]
+                opened += dl >= today
+                if (p.get("bipPublishDate") or "9")[:10] < since and dl < today:
                     continue
                 if store.upsert(record(h, p, tenants[h].get("buyer"))):
                     new += 1
@@ -83,7 +92,9 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 30, budg
         except RuntimeError as e:
             tenants[h]["error"] = str(e)[-200:]
             errors += 1
+            failed.append(h)
     st["last_run"] = datetime.now(timezone.utc).isoformat()[:19]
     store.save_state("finn", st)
+    store.report("finn", opened, zrodel=len(tenants), bledy=failed)
     log(f"  finn: {len(tenants)} zamawiających, nowych {new}, z błędem {errors}")
     return new

@@ -1,91 +1,83 @@
-"""Diagnostyka: jak platformy dzielą listy na strony i jakie rodzaje list mają (bez zapisu)."""
-import collections
-import json
-import re
+"""Kontrola niezależna od zbieraczy: na świeżo czyta listy losowych zamawiających i sprawdza, czy każda otwarta
+pozycja jest w bazie. Pozycje opublikowane po ostatnim zbieraniu liczy osobno (to nie braki)."""
+import random
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+from datetime import date
 
-from bs4 import BeautifulSoup
-
-from .http import get
-from .sources import finn, logintrade as lt, marketplanet as mp
-from .http import post_json
+from .sources import asystent, bk, eb2b, ezamowienia, finn, josephine, logintrade, marketplanet, platformazakupowa, pzpzeto, sidas, ted
 from .store import Store
 
 
-def lt_one(h):
-    out = {}
-    for k in ("ustawowe", "przetargi", "zapytania_email", "zapytania"):
-        for q in ("?status=aktualne", ""):
+class Probe(Store):
+    """Pusty magazyn ze stanem prawdziwego: zbieracz pisze tutaj, a my porównujemy z bazą."""
+
+    def __init__(self, real: Store, tmp, state: dict):
+        super().__init__(tmp)
+        self._st = state
+        self.real = real
+
+    def state(self, name):
+        return self._st.setdefault(name, {})
+
+    def save_state(self, name, data):
+        self._st[name] = data
+
+
+def main(data: str, n: int = 60):
+    import tempfile
+    real = Store(data)
+    today = date.today().isoformat()
+    random.seed()
+    quiet = lambda *_: None
+
+    def tenants(name, key="tenants"):
+        t = real.state(name).get(key) or {}
+        pick = random.sample(sorted(t), min(n, len(t)))
+        return {name: {**real.state(name), key: {k: dict(t[k]) for k in pick} if isinstance(t, dict) else pick, "cursor": 0}}
+    pzp_hosts = {k: v for k, v in real.state("systemy").items() if v.get("system") == "pzp"}
+    J = {
+        "logintrade": (tenants("logintrade"), lambda s: logintrade.collect(s, [], log=quiet, budget_min=25)),
+        "ezamawiajacy": (tenants("marketplanet"), lambda s: marketplanet.collect(s, [], log=quiet, budget_min=25)),
+        "eb2b": (tenants("eb2b", "hosts"), lambda s: eb2b.collect(s, [], log=quiet, budget_min=25)),
+        "finn": (tenants("finn"), lambda s: finn.collect(s, [], log=quiet, budget_min=25)),
+        "asystent": ({"asystent": real.state("asystent")}, lambda s: asystent.collect(s, [], log=quiet)),
+        "pzp": ({"systemy": pzp_hosts}, lambda s: pzpzeto.collect(s, log=quiet)),
+        "josephine": ({}, lambda s: josephine.collect(s, log=quiet)),
+        "sidas": ({}, lambda s: sidas.collect(s, log=quiet)),
+        "bk": ({}, lambda s: bk.collect(s, log=quiet)),
+        "ezamowienia": ({}, lambda s: ezamowienia.collect(s, log=quiet)),
+        "platformazakupowa": ({}, lambda s: platformazakupowa.collect(s, log=quiet)),
+        "ted": ({}, lambda s: ted.collect_open(s, log=quiet)),
+    }
+
+    def one(item):
+        name, (state, fn) = item
+        with tempfile.TemporaryDirectory() as d:
+            s = Probe(real, d, state)
             try:
-                html, final = get(f"https://{h}/rejestracja/{k}.html{q}", delay=1.0, timeout=60, tries=2, with_url=True)
-            except RuntimeError as e:
-                out[k + q] = str(e)[-22:]
+                fn(s)
+            except Exception as e:  # noqa: BLE001
+                return name, None, str(e)[:150], [], {}
+            rep = s._st.get(f"lista_{name}") or {}
+            op = [r for _, r in s._index.values() if (r.get("deadline") or "")[:10] >= today]
+            miss = [r for r in op if not real.has(r["id"])]
+            last = ((real.state(f"lista_{name}") or {}).get("kiedy") or "9")[:16]
+            late = [r for r in miss if (r.get("published") or "")[:16] >= last]
+            stale = [r for r in op if real.has(r["id"]) and (real.get(r["id"]).get("deadline") or "")[:10] != r["deadline"][:10]]
+            return name, (len(op), len(miss), len(late), len(stale)), None, [r for r in miss if r not in late][:8], rep
+    with ThreadPoolExecutor(12) as ex:
+        for name, c, err, miss, rep in ex.map(one, J.items()):
+            if err:
+                print(f"KONTROLA {name}: BŁĄD {err}")
                 continue
-            rows = lt.parse_list(html)
-            pages = sorted({int(x) for x in re.findall(r"[?&](?:amp;)?page=(\d+)", html)})
-            out[k + q] = [len(rows), pages[-1] if pages else 1, sum(r["active"] for r in rows), final.split("/")[-1][:40] if k not in final else "", sorted(r["id"] for r in rows if r["active"])[:40]]
-    return h, out
-
-
-def main(data):
-    st = Store(data)
-    T = sorted(st.state("logintrade")["tenants"])
-    print("== logintrade")
-    with ThreadPoolExecutor(4) as ex:
-        for h, o in ex.map(lt_one, T[::9]):
-            a = {k: v[:4] if isinstance(v, list) else v for k, v in o.items()}
-            sets = {k: set(v[4]) for k, v in o.items() if isinstance(v, list)}
-            base = sets.get("ustawowe?status=aktualne", set()) | sets.get("zapytania_email?status=aktualne", set())
-            print(h, json.dumps(a, ensure_ascii=False), "NOWE POZA:", {k: len(v - base) for k, v in sets.items() if v - base})
-    print("== marketplanet")
-    kinds, big = collections.Counter(), []
-    M = {h: t for h, t in st.state("marketplanet")["tenants"].items() if t.get("slug")}
-
-    def one(x):
-        h, t = x
-        try:
-            html = get(f"https://{h}/pn/{t['slug']}/demand/notice/public/current/list", params={"GD_pagesize": 100}, delay=0.5, tries=2)
-        except RuntimeError as e:
-            return h, str(e)[-60:], 0, None
-        k = set(re.findall(rf"/pn/{re.escape(t['slug'])}/demand/([a-z]+/[a-z]+/[a-z]+)/list", html))
-        m = re.search(r"(\d+)\s*-\s*(\d+)\s*(?:z|of|/)\s*(\d+)", BeautifulSoup(html, "lxml").get_text(" "))
-        return h, k, len(mp.parse_list(html)), m and m.groups()
-    with ThreadPoolExecutor(3) as ex:
-        for h, k, n, m in ex.map(one, list(M.items())[::7]):
-            if isinstance(k, str):
-                print("  błąd", h, k)
-                continue
-            kinds.update(k)
-            if n >= 50 or (m and int(m[2]) > n):
-                big.append((h, n, m))
-    print("rodzaje list", kinds.most_common(40))
-    print("duże", big[:30])
-    print("== finn")
-    for h in sorted(set(st.state("finn").get("tenants") or {}))[:60]:
-        try:
-            d = post_json(f"https://{h}/graphql", {"operationName": "procurements", "query": finn.QUERY, "variables": {
-                "pagination": {"page": 0, "pageSize": 50, "sort": {"type": "DEFAULT", "order": "desc"}},
-                "filters": {"onlyMyProcurements": None, "completed": False, "competition": False}}}, delay=1.0)
-            p = d["data"]["procurements"]
-            print(" ", h, p["pageInfo"], len(p["content"]), "najstarsze", min([c.get("bipPublishDate") or "9" for c in p["content"]] or ["-"])[:10])
-        except Exception as e:  # noqa: BLE001
-            print(" ", h, str(e)[-80:])
-    print("== sidas")
-    for off in (0, 100, 200, 300):
-        d = json.loads(get("https://api.sidaspzp.pl/api/v2/orders", params={"limit": 100, "offset": off, "order": "-publicationDate"}, delay=1.0))
-        r = d.get("orders") or []
-        print(" ", off, len(r), json.dumps(d.get("meta"))[:200], r and (r[-1].get("publicationDate"), sum((x.get("submissionDate") or "") > "2026-12-22" for x in r)))
-    print("== tvp")
-    for h in ("tvp.eb2b.com.pl", "zmsp.eb2b.com.pl"):
-        for n in range(1, 4):
-            d = json.loads(get(f"https://{h}/auction/auction/list", params={"page": n, "start": (n - 1) * 100, "limit": 100}, delay=1.0))
-            for a in d["data"]:
-                if (a.get("participation_requests_deadline") or a.get("current_stage_end_time") or "") > "2026-12-22" or a.get("is_open"):
-                    print(" ", h, n, a["id"], a["publication_date"], a.get("participation_requests_deadline"), a.get("current_stage_end_time"), a.get("is_open"), a.get("status_name"), a["name"][:70])
-            if len(d["data"]) < 100:
-                break
+            op, m, late, stale = c
+            print(f"KONTROLA {name}: otwartych {op}, w bazie {op - m} ({100 * (op - m) / max(1, op):.1f}%), nowsze niż zbieranie {late}, "
+                  f"inny termin {stale}, bez odpowiedzi {len(rep.get('bez_odpowiedzi') or [])}, do końca {rep.get('do_konca')}, wg platformy {rep.get('na_platformie')}")
+            for r in miss:
+                print("     brak:", r["id"], r.get("published"), r.get("deadline"), (r.get("title") or "")[:70], r.get("url"))
+            if rep.get("bez_odpowiedzi"):
+                print("     bez odpowiedzi:", rep["bez_odpowiedzi"][:12])
 
 
 if __name__ == "__main__":

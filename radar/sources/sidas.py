@@ -34,7 +34,8 @@ def record(o: dict) -> dict:
 
 def collect(store, log=print, days: int = 14, max_pages: int = 30):
     since = (date.today() - timedelta(days=days)).isoformat()
-    new = pages = 0
+    today, far = date.today().isoformat(), (date.today() - timedelta(days=200)).isoformat()
+    new = pages = opened = 0
     for page in range(max_pages):
         data = json.loads(get(API, params={"limit": 100, "offset": page * 100, "order": "-publicationDate"},
                               delay=2.0, timeout=60))
@@ -43,10 +44,14 @@ def collect(store, log=print, days: int = 14, max_pages: int = 30):
         if not rows:
             break
         for o in rows:
-            if (o.get("publicationDate") or o.get("initiationDate") or "9")[:10] >= since and store.upsert(record(o)):
+            is_open = (o.get("submissionDate") or "")[:10] >= today
+            opened += is_open
+            if (is_open or (o.get("publicationDate") or o.get("initiationDate") or "9")[:10] >= since) and store.upsert(record(o)):
                 new += 1
-        if all((o.get("publicationDate") or "9")[:10] < since for o in rows):
+        # otwarte bywają też starsze postępowania - cofamy się o 200 dni
+        if all((o.get("publicationDate") or "9")[:10] < far for o in rows):
             break
     store.save_state("sidas", {"last_run": datetime.now(timezone.utc).isoformat()[:19], "pages": pages})
+    store.report("sidas", opened)
     log(f"  sidas: stron {pages}, nowych {new}")
     return new

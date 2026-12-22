@@ -100,6 +100,7 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
     if os.environ.get("TYLKO_WLASNE"):  # próba bez zapisu: same własne domeny
         order = [x for x in todo if not x[0].endswith(".ezamawiajacy.pl")]
     new = done = 0
+    opened, failed = set(), []
     log(f"  ezamawiajacy: {len(todo)} zamawiających, start od #{cursor}")
     for host, cur in order:
         if time.time() - t0 > budget_min * 60:
@@ -116,6 +117,7 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
                     m = _PN.search(html)
                 if not m:
                     cur["error"] = "nie znaleziono ścieżki /pn/"
+                    failed.append(host)
                     continue
                 cur["slug"] = m.group(1)
                 cur["lists"] = menu_lists(html, cur["slug"])
@@ -125,9 +127,18 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
                 html = get(f"https://{host}/pn/{slug}/demand/notice/public/current/list", delay=1.0)
                 cur["lists"] = menu_lists(html, slug)
             for kind in cur["lists"]:
-                html = get(f"https://{host}/pn/{slug}/demand/notice/{kind}/current/list",
-                           params={"GD_pagesize": 100, "GD_sortCol": 5, "GD_sortOrder": "desc"}, delay=1.0)
-                for r in parse_list(html):
+                rows, ids = [], set()
+                for start in range(0, 1000, 100):
+                    html = get(f"https://{host}/pn/{slug}/demand/notice/{kind}/current/list",
+                               params={"GD_pagesize": 100, "GD_sortCol": 5, "GD_sortOrder": "desc",
+                                       **({"GD_pagestart": start} if start else {})}, delay=1.0)
+                    part = [r for r in parse_list(html) if r["id"] not in ids]
+                    ids |= {r["id"] for r in part}
+                    rows += part
+                    if len(part) < 100:
+                        break
+                opened.update(f"{host}:{i}" for i in ids)
+                for r in rows:
                     title = r.get("name") or ""
                     url = notice_url(host, slug, r["id"])
                     if store.upsert({
@@ -145,8 +156,11 @@ def collect(store, platform_urls: list[tuple[str, dict]], log=print, budget_min:
             cur.pop("error", None)
         except RuntimeError as e:
             cur["error"] = str(e)[:160]
+            failed.append(host)
     st["cursor"] = (cursor + done) % max(1, len(todo))
     st["last_run"] = datetime.now(timezone.utc).isoformat()[:19]
     store.save_state("marketplanet", st)
+    failed += [h for h, _ in order[done:]]
+    store.report("ezamawiajacy", len(opened), zrodel=len(order), bledy=failed)
     log(f"  ezamawiajacy: sprawdzono {done}, nowych {new}, z błędem {sum(1 for c in tenants.values() if c.get('error'))}")
     return new

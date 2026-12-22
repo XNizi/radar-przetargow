@@ -127,6 +127,23 @@ def collect(store, days_back: int = 2, log=print):
         if d < today and day_ok and st.get("last_full_day", "") >= (d - timedelta(days=1)).isoformat() or (d < today and day_ok and not st.get("last_full_day")):
             st["last_full_day"] = day
         d += timedelta(days=1)
+    if not st.get("cofniete"):
+        # jednorazowo: ogłoszenia sprzed startu radaru, które są jeszcze otwarte (terminy bywają po 60 dni i więcej)
+        now, ok = today.isoformat(), True
+        for back in range(1, 91):
+            day = (today - timedelta(days=back)).isoformat()
+            for t in ("ContractNotice", "SmallContractNotice", "CompetitionNotice", "ConcessionNotice"):
+                try:
+                    for n in _day_notices(t, day):
+                        r = _record(n)
+                        if (r["deadline"] or "")[:10] >= now:
+                            new += bool(store.upsert(r))
+                except RuntimeError as e:
+                    ok = False
+                    log(f"  bzp wstecz {day} {t}: {str(e)[-80:]}")
+        if ok:
+            st["cofniete"] = now
+        log(f"  bzp: cofnięcie o 90 dni {'pełne' if ok else 'z błędami, powtórzę'}, razem nowych {new}")
     store.save_state("bzp", st)
     if failed:
         # dzień z błędem nie jest oznaczony jako kompletny - następny przebieg go powtórzy

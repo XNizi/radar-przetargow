@@ -1,3 +1,4 @@
+import json
 import tempfile
 from pathlib import Path
 
@@ -26,6 +27,21 @@ def test_classify():
     assert classify_title("Informacja z otwarcia ofert") == "wynik"
     assert classify_title("Sprostowanie ogłoszenia") == "zmiana"
     assert classify_title("Zapytanie ofertowe na dostawę sof do przedszkola") == "nowe"
+    assert classify_title("Zawiadomienie o wyborze najkorzystniejszej oferty") == "wynik"
+    assert classify_title("ZP.271.5.2026 Plan postępowań o udzielenie zamówień na rok 2026") == "inne"
+    for x in ("KG.271.23.2026.ASW POSTĘPOWANIE O UDZIELENIE ZAMÓWIENIA NA UBEZPIECZENIE GMINY", "Zawarcie umowy ramowej na dostawę krzeseł",
+              "Zakup prasy – wdrożenie wyników prac B+R", "Szacowanie wartości zamówienia na dostawę mebli",
+              "Świadczenie usług aktualizacji, modyfikacji i serwisu", "Wybór najkorzystniejszej oferty zakupu części"):
+        assert classify_title(x) == "nowe", x
+
+
+def test_zakup_czy_sprzedaz():
+    from radar.dedupe import _NOT_PURCHASE as n
+    for x in ("Dostawa odczynników wraz z dzierżawą analizatora", "Dzierżawa urządzeń wielofunkcyjnych", "Wynajem powierzchni wystawienniczej z zabudową stoiska"):
+        assert not n.search(x), x
+    for x in ("Sprzedaż samochodu służbowego Volvo V70", "Ogłoszenie o naborze ofert na najem lokalu", "Oferta dzierżawy hali produkcyjnej",
+              "Przetarg ustny na sprzedaż działki nr 5"):
+        assert n.search(x), x
 
 
 def test_store_and_digest():
@@ -77,7 +93,7 @@ def test_ted_record():
 
 
 def test_store_legacy_migration():
-    import json, tempfile
+    import tempfile
     with tempfile.TemporaryDirectory() as d:
         (Path(d) / "notices").mkdir()
         (Path(d) / "notices" / "2026-12.jsonl").write_text(
@@ -102,7 +118,7 @@ def test_marketplanet():
 
 
 def test_export_merge(tmp_path):
-    import json
+
     from radar.__main__ import main
     from radar.store import Store
     a, b, d = tmp_path / "a", tmp_path / "b", tmp_path / "dane"
@@ -382,3 +398,55 @@ def test_pzp_i_asystent_rekordy(tmp_path):
     got = own(st, "finn", [("https://e-zp.pawlowice.pl/procurements/5/x", {"name": "Gmina Pawłowice", "key": "1"})])
     assert got["e-zp.pawlowice.pl"]["buyer"] == "Gmina Pawłowice"
     assert expected_id("https://e-zp.pawlowice.pl/procurements/5/x", {}) == "finn:e-zp.pawlowice.pl:5"
+
+
+def test_ted_termin_czesci():
+    from datetime import date, timedelta
+    from radar.sources.ted import _deadline
+    a, b = (date.today() - timedelta(days=2)).isoformat(), (date.today() + timedelta(days=9)).isoformat()
+    assert _deadline([a + "+01:00", b + "+01:00"]) == b and _deadline([a]) == a and _deadline(None) is None
+
+
+def test_logintrade_dwie_listy_i_strony(tmp_path, monkeypatch):
+    from radar.sources import logintrade as lt
+    row = ('<tr><td class="przetarg"><a href="https://x.logintrade.net/zapytania_email,{i},ab.html">Dostawa {i}</a></td>'
+           '<td class="data">2026-12-20 10:00</td><td class="data">2099-01-05 10:00</td><td class="data">Gmina X</td></tr>')
+    page = lambda ids: '<table class="przetargi"><tbody>' + "".join(row.format(i=i) for i in ids) + "</tbody></table>"
+
+    def get(url, params=None, **kw):
+        if "przetargi" in url:
+            return page([900])
+        return page(range(1, 31)) if (params or {}).get("page", 1) == 1 else page(range(31, 36))
+    monkeypatch.setattr(lt, "get", get)
+    st = Store(tmp_path)
+    lt.collect(st, [("https://x.logintrade.net/", {"name": "X"})], log=lambda *_: None)
+    assert len(st._index) == 36 and st.has("lt:x.logintrade.net:900")
+    assert st.state("lista_logintrade")["odczytane"] == 36
+
+
+def test_pary_u_tego_samego_zamawiajacego(tmp_path):
+    from datetime import date
+    from radar import dedupe
+    st = Store(tmp_path)
+    d = "2099-01-08T10:00:00"
+
+    def bzp(i, title, host, dl=d, buyer="Miejski Zarząd Dróg"):
+        st.upsert({"id": f"bzp:{i}", "source": "bzp", "kind": "nowe", "title": title, "buyer": buyer, "deadline": dl,
+                   "ext": {"platform_url": f"https://{host}"}})
+
+    def mp(i, title, host, dl=d):
+        st.upsert({"id": f"mp:{i}", "source": "ezamawiajacy", "kind": "nowe", "title": title, "buyer": "MZD", "deadline": dl,
+                   "url": f"https://{host}/pn/x/{i}"})
+    bzp(1, "Wyk. dok. proj. dla budowy Centrum Sportów Rakietowych", "a.ezamawiajacy.pl", buyer="Powiat Nyski")
+    mp(1, "Wykonanie dokumentacji projektowej dla budowy Centrum Sportów Rakietowych w Nysie", "a.ezamawiajacy.pl")
+    bzp(2, "Ochrona i dozór budynku Miejskiego Zarządu Dróg", "b.ezamawiajacy.pl")
+    mp(2, "Usługa sprzątania pomieszczeń budynku Miejskiego Zarządu Dróg", "b.ezamawiajacy.pl")
+    bzp(3, "Dostawa leków część 1", "c.ezamawiajacy.pl")
+    mp(3, "Dostawa leków część 2", "c.ezamawiajacy.pl")
+    bzp(4, "Zakup energii elektrycznej dla szpitala w Wągrowcu", "d.ezamawiajacy.pl")
+    mp(4, "Zakup energii elektrycznej dla szpitala w Wągrowcu", "d.ezamawiajacy.pl", "2099-01-15T10:00:00")
+    dedupe.build(st, log=lambda *_: None, today=date(2098, 12, 20))
+    import gzip
+    g = [{z["id"] for z in json.loads(x)["zrodla"]} for x in gzip.open(tmp_path / "views/przetargi.jsonl.gz", "rt")]
+    assert {"bzp:1", "mp:1"} in g and {"bzp:4", "mp:4"} in g
+    assert {"bzp:2"} in g and {"bzp:3"} in g

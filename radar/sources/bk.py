@@ -39,7 +39,7 @@ def _record(a: dict) -> dict:
 
 def collect(store, log=print, limit: int = 100, max_pages: int = 60):
     new = 0
-    total = None
+    total, got = None, 0
     for page in range(1, max_pages + 1):
         js = get_json(SEARCH, params={
             "page": page,
@@ -50,10 +50,12 @@ def collect(store, log=print, limit: int = 100, max_pages: int = 60):
         data = js.get("data") or {}
         ads = data.get("advertisements") or []
         total = (data.get("meta") or {}).get("total", total)
+        got += len(ads)
         for a in ads:
             if store.upsert(_record(a)):
                 new += 1
         log(f"  bk strona {page}: {len(ads)} (razem {total})")
         if len(ads) < limit:
             break
+    store.report("bk", got, total)
     return new

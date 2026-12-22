@@ -167,6 +167,7 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
     # z czym złączył je model (widok po dedupe) - jedno źródło prawdy dla raportu i dla listy
     joined = _joined(store)
     own = store.state("systemy")
+    present = set(store.state("dedupe").get("na_platformie") or [])
 
     ref = [r for r in by_src.get("bzp", []) if r["kind"] == "nowe"
            and (r.get("published") or "")[:10] >= since
@@ -198,7 +199,7 @@ def measure(store, days: int = 14, today: date | None = None) -> dict:
             p["bzp"] -= 1
             continue
         eid = expected_id(purl, r)
-        if src in joined.get(r["id"], ()):
+        if src in joined.get(r["id"], ()) or r["id"] in present:
             p["mamy"] += 1
             p["dokladnie" if eid in ids else "przyblizenie"] += 1
             continue

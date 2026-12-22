@@ -31,7 +31,7 @@ def record(host: str, o: dict) -> dict:
 
 
 def collect(store, log=print, days: int = 30, max_pages: int = 25, budget_min: float = 25):
-    t0, new, errors = time.time(), 0, {}
+    t0, new, opened, errors = time.time(), 0, 0, {}
     since, today = (date.today() - timedelta(days=days)).isoformat(), date.today().isoformat()
     hs = hosts(store, "pzp")
     for h in hs:
@@ -44,6 +44,7 @@ def collect(store, log=print, days: int = 30, max_pages: int = 25, budget_min: f
                 items = data.get("items") or []
                 stale = 0
                 for o in items:
+                    opened += (o.get("offersDate") or "")[:10] >= today
                     if (o.get("publicationDate") or "9")[:10] < since and (o.get("offersDate") or "")[:10] < today:
                         stale += 1
                         continue
@@ -53,6 +54,7 @@ def collect(store, log=print, days: int = 30, max_pages: int = 25, budget_min: f
         except (RuntimeError, KeyError, TypeError) as e:
             errors[h] = str(e)[-160:]
     store.save_state("pzp", {"last_run": datetime.now(timezone.utc).isoformat()[:19], "adresow": len(hs), "errors": errors})
+    store.report("pzp", opened, zrodel=len(hs), bledy=list(errors))
     log(f"  pzp: {len(hs)} zamawiających, nowych {new}, z błędem {len(errors)}")
     if hs and len(errors) == len(hs):
         raise RuntimeError(f"pzp: wszystkie adresy z błędem, np. {next(iter(errors.values()))}")

@@ -64,12 +64,8 @@ def _record(it: dict) -> dict:
     }
 
 
-def collect(store, log=print, max_pages: int = 80, today=None):
-    """Serwis prosi roboty o długie przerwy, więc na co dzień czytamy tylko początek listy (nowe są na górze),
-    a całość (przedłużone terminy) raz w tygodniu, w niedzielę."""
-    from datetime import date
-    if (today or date.today()).weekday() != 6:
-        max_pages = min(max_pages, 10)
+def collect(store, log=print, max_pages: int = 80):
+    """Cała lista trwających postępowań (ok. 31 stron), raz na dobę i powoli: serwis prosi roboty o przerwy."""
     new = 0
     seen_ids = set()
     for page in range(1, max_pages + 1):
@@ -83,4 +79,5 @@ def collect(store, log=print, max_pages: int = 80, today=None):
         log(f"  platformazakupowa strona {page}: {len(items)}")
         if not fresh:
             break
+    store.report("platformazakupowa", len(seen_ids), do_konca=not fresh)
     return new

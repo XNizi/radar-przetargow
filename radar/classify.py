@@ -8,29 +8,42 @@ kind:
 """
 import re
 
+# Na platformach tytuł to nazwa zamówienia, więc samo słowo "wynik" czy "udzielenie zamówienia" niczego nie znaczy
+# ("Postępowanie o udzielenie zamówienia na ubezpieczenie gminy", "Wdrożenie wyników prac B+R").
+# Za wynik/zmianę uznajemy tylko tytuł, który od tego się zaczyna.
+_SIG = r"^[\W\d]*(?:[\w.\-/]*\d[\w.\-/]*\s+)*\W*"  # numer sprawy na początku
 _WYNIK = re.compile(
-    r"wynik|wybor(ze)? (najkorzystniejsz|ofert)|wyborze|unieważni|uniewazni|"
-    r"informacja z otwarcia|otwarci[ae] ofert|zawiadomienie o wyborze|"
-    r"udzieleni[ue] zamówienia|zawarci[ue] umowy|rozstrzygni|kwot[ay] jak[aą] zamierza",
-    re.I,
-)
-_ZMIANA = re.compile(
-    r"sprostowan|zmian[ay] (treści|ogłoszenia|terminu|swz)|zmiana ogłosz|"
-    r"modyfikacj|wyjaśnieni|odpowied[zź] na pytani|odpowiedzi na pytani|przedłużeni[ea] terminu",
-    re.I,
-)
-_INNE = re.compile(r"plan (postępowań|zamówień)|wykonani[ua] umowy|szacowani[ea] wartości", re.I)
+    _SIG + r"(?:(?:informacja|zawiadomienie|ogłoszenie|protokół|komunikat)\s+(?:o |z |dot\w*\.? )*)?"
+    r"(?:wynik\w*\s+(?:postępowania|przetargu|zapytania|konkursu)|wyb[oó]r\w*\s+(?:najkorzystniejsz\w*\s+)?oferty(?!\s+(?:zakup|na\b|dostaw))|"
+    r"unieważni|uniewazni|otwarci[aeu]\s+ofert|rozstrzygni|udzieleni[ue]\s+zamówienia|kwo\w+\s+jak[aą])|"
+    r"\bunieważnion[oey]\b", re.I)
+_ZMIANA = re.compile(_SIG + r"(?:sprostowan|zmian[ay] (?:treści|ogłoszenia|terminu|swz)|wyjaśnieni\w+ (?:treści|do|swz)|"
+                     r"odpowied\w+ na pytani|przedłużeni[ea] terminu)", re.I)
+_INNE = re.compile(_SIG + r"(?:plan\s+(?:\d{4}\s+)?(?:plan\s+)?(?:postępowań|zamówień)|ogłoszenie o wykonaniu umowy)", re.I)
 
 
-def classify_title(title: str, hint: str | None = None) -> str:
-    text = f"{hint or ''} {title or ''}"
+def classify_title(title: str) -> str:
+    text = " ".join((title or "").split())
+    if _INNE.search(text):
+        return "inne"
     if _WYNIK.search(text):
         return "wynik"
     if _ZMIANA.search(text):
         return "zmiana"
-    if _INNE.search(text):
-        return "inne"
     return "nowe"
+
+
+def refix(store) -> int:
+    """Rodzaj zapisanych wpisów z platform wg aktualnych reguł (BZP i TED podają rodzaj same)."""
+    n = 0
+    for day, r in store._index.values():
+        if r["source"] not in ("bzp", "ted"):
+            k = classify_title(r.get("title") or "")
+            if k != r.get("kind"):
+                r["kind"] = k
+                store._dirty.add(day)
+                n += 1
+    return n
 
 
 BZP_KIND = {

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 import traceback
 
-from . import buyers, coverage, czas, dedupe, digest, meble, systemy
+from . import buyers, classify, coverage, czas, dedupe, digest, meble, systemy
 from .sources import asystent, bk, bzp, ezamowienia, eb2b, finn, josephine, logintrade, marketplanet, platformazakupowa, pzpzeto, sidas, ted
 from .store import Store
 
@@ -95,7 +95,7 @@ def cmd_collect(args):
             elif name == "josephine":
                 n = josephine.collect(store, log=log)
             elif name == "logintrade":
-                n = logintrade.collect(store, _platforms(store), log=log, budget_min=40)
+                n = logintrade.collect(store, _platforms(store), log=log, budget_min=110)
             else:
                 log(f"  nieznane źródło: {name}")
                 continue
@@ -167,6 +167,9 @@ def cmd_merge(args):
         else:
             failed.append(f"brak wyniku: {d.name}")
     czas.fix_old(store)
+    n = classify.refix(store)
+    if n:
+        log(f"poprawiony rodzaj ogłoszenia: {n}")
     store.flush()
     try:
         dedupe.build(store, log=log)
