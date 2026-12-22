@@ -35,7 +35,10 @@ def _current_ids(store) -> set[str] | None:
 
 def write(store, filters=None, summary=None, failed=None, coverage=None) -> str:
     today = date.today().isoformat()
-    recs = [r for r in store.new_records() if r["kind"] == "nowe" and _open(r, today)]
+    # drugie zbieranie tego samego dnia nie może skasować z listy tego, co znalazło pierwsze
+    fresh = {r["id"]: r for _, r in store._index.values() if (r.get("first_seen") or "")[:10] == today}
+    fresh.update((r["id"], r) for r in store.new_records())
+    recs = [r for r in fresh.values() if r["kind"] == "nowe" and _open(r, today)]
     current = _current_ids(store)
     if current is not None:
         recs = [r for r in recs if r["id"] in current]
