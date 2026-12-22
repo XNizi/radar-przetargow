@@ -95,7 +95,8 @@ def collect(store, urls: list[tuple[str, dict]], log=print, days: int = 14, max_
                     pub = (a.get("publication_date") or "9")[:10]
                     old += pub < far
                     dl = (stage(a)[2] or "")[:10]
-                    if a.get("is_test") or a.get("is_hidden") or (pub < since and dl < today):
+                    if a.get("is_test") or a.get("is_hidden") or (
+                            pub < since and dl < today and not store.has(f"eb2b:{h}:{a['id']}")):
                         continue
                     opened += dl >= today
                     if store.upsert(record(h, a)):

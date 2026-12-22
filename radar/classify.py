@@ -43,6 +43,14 @@ def refix(store) -> int:
                 r["kind"] = k
                 store._dirty.add(day)
                 n += 1
+        if r["source"] == "eb2b":
+            from .sources.eb2b import _DONE
+            ext = r.get("ext") or {}
+            done = bool(_DONE.search(ext.get("status") or ""))
+            if done != bool(ext.get("zakonczone")):
+                r["ext"] = {**ext, "zakonczone": done}
+                store._dirty.add(day)
+                n += 1
     return n
 
 

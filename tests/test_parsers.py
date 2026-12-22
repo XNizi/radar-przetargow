@@ -478,3 +478,13 @@ def test_eb2b_zamkniete(tmp_path):
     st.upsert(record("x.eb2b.com.pl", b))
     st.upsert(record("x.eb2b.com.pl", a))  # ten sam przetarg dzień później: składanie ofert zakończone
     assert dedupe.build(st, log=lambda *_: None, today=date(2026, 12, 20))["aktualnych"] == 0
+
+
+def test_refix_zamyka_stare_eb2b(tmp_path):
+    from radar.classify import refix
+    from radar.store import Store
+    s = Store(tmp_path)
+    s.upsert({"id": "eb2b:x:1", "source": "eb2b", "kind": "nowe", "title": "Dostawa mebli",
+              "deadline": "2099-12-31T12:00:00", "ext": {"status": "Zakończono etap składanie ofert"}})
+    refix(s)
+    assert s.get("eb2b:x:1")["ext"]["zakonczone"] is True
