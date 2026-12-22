@@ -95,7 +95,7 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Zbieraj (bez stron BIP)
         run: |
-          SRC=$(python -c "import os; from radar.__main__ import ALL; o=os.environ.get('ONLY') or ','.join(ALL); print(','.join(x for x in o.split(',') if x and x not in ('bip-www','ezamawiajacy')))")
+          SRC=$(python -c "import os; from radar.__main__ import ALL; o=os.environ.get('ONLY') or ','.join(ALL); print(','.join(x for x in o.split(',') if x and x not in ('bip-www','ezamawiajacy','bip-govpl')))")
           if [ -z "$SRC" ]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
           python -m radar collect --data dane --only "$SRC" --days ${BZP_DAYS:-2} --bip-minutes 45 ${REGION:+--region $REGION} --export wynik
       - uses: actions/upload-artifact@v4
@@ -134,6 +134,35 @@ jobs:
           path: wynik
           retention-days: 3
 
+  govpl:
+    needs: start
+    if: needs.start.outputs.go == '1'
+    # ok. 3000 jednostek na jednym serwerze - osobne zadanie z dłuższym czasem
+    runs-on: ubuntu-latest
+    timeout-minutes: 260
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: XNizi/radar-przetargow-dane
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: dane
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Jednostki na gov.pl
+        run: |
+          if [ -n "$ONLY" ] && [[ ",$ONLY," != *",bip-govpl,"* ]]; then mkdir -p wynik; echo '{"summary":{},"failed":[]}' > wynik/summary.json; exit 0; fi
+          python -m radar collect --data dane --only bip-govpl --bip-minutes 220 ${REGION:+--region $REGION} --export wynik
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wynik-govpl
+          path: wynik
+          retention-days: 3
+
   strony:
     needs: start
     if: needs.start.outputs.go == '1'
@@ -168,7 +197,7 @@ jobs:
           retention-days: 3
 
   zapis:
-    needs: [start, zrodla, ezamawiajacy, strony]
+    needs: [start, zrodla, ezamawiajacy, govpl, strony]
     if: always() && needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
     permissions:

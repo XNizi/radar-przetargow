@@ -605,3 +605,16 @@ def test_dzial_na_innym_adresie():
     assert g.external_sections(s, "https://www.mops-kalisz.pl/index") == ["http://mops.kalisz.ibip.pl/public?id=177980"]
     assert [t for _, t in g._links(s, "https://www.mops-kalisz.pl/index")] == ["Zamówienia"]
     g.KNOWN_HOSTS.clear()
+
+
+def test_dzial_glebiej(monkeypatch):
+    from bs4 import BeautifulSoup
+    from radar.sources import generic as g
+    pages = {"https://a.pl/mapa": '<a href="/pl/przetargi.html">Przetargi</a><a href="/nab">Nabór</a>',
+             "https://b.pl/ogloszenia": '<a href="/x1">Zapytanie ofertowe: wyposażenie szkoły 2026</a>',
+             "https://c.pl/aktualnosci": '<a href="/k">Konkurs kolęd</a>'}
+    monkeypatch.setattr(g, "_get_page", lambda u: (pages[u], u))
+    f = lambda host, href, t: g.deeper_sections(BeautifulSoup(f'<a href="{href}">{t}</a>', "lxml"), host)
+    assert f("https://a.pl/", "/mapa", "Mapa strony") == ["https://a.pl/pl/przetargi.html"]
+    assert f("https://b.pl/", "/ogloszenia", "Ogłoszenia") == ["https://b.pl/ogloszenia"]
+    assert f("https://c.pl/", "/aktualnosci", "Aktualności") == []

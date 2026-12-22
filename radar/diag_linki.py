@@ -49,6 +49,35 @@ def one(job):
     return r
 
 
+def szukaj(b):
+    try:
+        return b, find_sections(b)[0]
+    except Exception as e:  # noqa: BLE001
+        return b, str(e)[:80]
+
+
+def proba(data: str, n: int):
+    """Bez zapisu: ile losowych stron bez działu dostaje go po obecnym kodzie."""
+    from .sources import generic
+    from .store import Store
+    from .units import all_units
+    store = Store(data)
+    generic.KNOWN.update(generic.canon(b) for b in (generic.clean_url(u.get("bip")) for u in all_units(store)) if b)
+    generic.KNOWN_HOSTS.update(k.split("/")[0].split("?")[0] for k in generic.KNOWN)
+    E = {}
+    for f in Path(data).glob("state/bip_generic*.json"):
+        E.update(json.loads(f.read_text(encoding="utf-8")).get("units") or {})
+    brak = sorted(b for b, e in E.items() if e.get("base") and not e.get("sections") and not e.get("error")
+                  and "szkolnastrona" not in b)
+    random.seed(77)
+    with ThreadPoolExecutor(40) as ex:
+        R = list(ex.map(szukaj, random.sample(brak, n)))
+    ok = [(b, s) for b, s in R if isinstance(s, list) and s]
+    print("stron", len(R), "błędy", sum(isinstance(s, str) for _, s in R), "z działem teraz", len(ok))
+    for b, s in ok:
+        print("  ", b[:50], s[:3])
+
+
 def main(data: str, n: int, out: str):
     E = {}
     for f in Path(data).glob("state/bip_generic*.json"):
@@ -66,4 +95,7 @@ def main(data: str, n: int, out: str):
 
 
 if __name__ == "__main__":
+    if sys.argv[3] == "-":
+        proba(sys.argv[1], int(sys.argv[2]))
+        sys.exit()
     main(sys.argv[1], int(sys.argv[2]), sys.argv[3])

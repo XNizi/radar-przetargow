@@ -187,6 +187,39 @@ def clean_url(u: str) -> str | None:
     return u if urlparse(u).hostname else None
 
 
+# Gdy na stronie głównej nie ma działu zamówień: podstrony, na których go szukamy (kolejność = szansa).
+# Zmierzone 22.12.2026 na 594 stronach bez działu: ok. 4% ma zamówienia głębiej, prawie zawsze w tych miejscach.
+_DEEPER = [re.compile(p, re.I) for p in (
+    r"mapa (strony|serwisu|biuletynu|witryny)|^sitemap", r"^(link do )?(bip\b|biuletyn informacji)|strona g[łl][óo]wna bip",
+    r"^og[łl]oszenia?$|og[łl]oszenia i |informacje,? og[łl]", r"^komunikat", r"menu przedmiot|^urz[ąa]d$|^informacje( publiczne| o sp[óo][łl]ce)?$",
+    r"^aktualno[śs]ci$")]
+
+
+def deeper_sections(soup, page_url: str, limit: int = 5) -> list[str]:
+    links, cand = list(_links(soup, page_url)), []
+    for rx in _DEEPER:
+        hit = next((_norm(u) for u, t in links if t and len(t) < 60 and rx.search(t.strip()) and not SKIP_EXT.search(u)
+                    and _norm(u) not in cand and _norm(u) != _norm(page_url)), None)
+        if hit:
+            cand.append(hit)
+    for c in cand[:limit]:
+        try:
+            sub = BeautifulSoup(_get_page(c)[0], "lxml")
+        except RuntimeError:
+            continue
+        out, single = [], False
+        for u, t in _links(sub, c):
+            if t and len(t) < 80 and SECTION.search(t) and not NOT_SECTION.search(t) and not SKIP_EXT.search(u):
+                if len(t) <= 45 and not re.search(r"\d|informacja o|zapytanie|zaproszenie|o przetargu", t, re.I):
+                    if _norm(u) not in out:
+                        out.append(_norm(u))
+                else:
+                    single = True  # pojedyncze ogłoszenie wśród innych - działem jest cała ta podstrona
+        if out or single:
+            return (out or [c])[:4]
+    return []
+
+
 def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], str]:
     """Zwraca (działy z zamówieniami, linki menu, adres strony, na której je znaleziono)."""
     html, final = _get_page(bip_url)
@@ -217,6 +250,8 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
                     return extra
             except RuntimeError:
                 pass  # BIP nie działa - zostaje to, co jest na stronie
+    if not first and not extra[0]:
+        first = deeper_sections(soup, final)
     sections = list(first[:6]) + [x for x in extra[0] if x not in first][:4]
     # jeden poziom niżej: np. "Zamówienia publiczne" -> "Zamówienia do 170 000 zł"
     for s in first[:4]:

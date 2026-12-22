@@ -64,11 +64,16 @@ def _record(it: dict) -> dict:
     }
 
 
-def collect(store, log=print, max_pages: int = 80):
+def collect(store, log=print, max_pages: int = 80, today=None):
+    """Serwis prosi roboty o długie przerwy, więc na co dzień czytamy tylko początek listy (nowe są na górze),
+    a całość (przedłużone terminy) raz w tygodniu, w niedzielę."""
+    from datetime import date
+    if (today or date.today()).weekday() != 6:
+        max_pages = min(max_pages, 10)
     new = 0
     seen_ids = set()
     for page in range(1, max_pages + 1):
-        html = get(LIST, params={"page": page, "limit": 100, "query": ""}, delay=1.5)
+        html = get(LIST, params={"page": page, "limit": 100, "query": ""}, delay=15)
         items = parse_list(html)
         fresh = [i for i in items if i["tid"] not in seen_ids]
         for it in fresh:

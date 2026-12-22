@@ -29,9 +29,9 @@ jobs:
           TRYB: ${{ github.event.inputs.tryb }}
         run: |
           mkdir -p wynik
-          if [ "$TRYB" = "glebiej" ]; then python -m radar.diag_glebiej dane "$N" wynik; elif [ "$TRYB" = "linki" ]; then python -m radar.diag_linki dane "$N" wynik; elif [ "$TRYB" = "dump" ]; then python -m radar.diag_dump dane "$N" wynik; else python -m radar.diag_bip dane "$N" | tee wynik/test.log; fi
+          if [ "$TRYB" = "szukaj" ]; then python -m radar.diag_linki dane "$N" -; elif [ "$TRYB" = "glebiej" ]; then python -m radar.diag_glebiej dane "$N" wynik; elif [ "$TRYB" = "linki" ]; then python -m radar.diag_linki dane "$N" wynik; elif [ "$TRYB" = "dump" ]; then python -m radar.diag_dump dane "$N" wynik; else python -m radar.diag_bip dane "$N" | tee wynik/test.log; fi
       - name: Zrzut na tymczasową gałąź prywatnego repo danych
-        if: github.event.inputs.tryb != 'test'
+        if: github.event.inputs.tryb != 'test' && github.event.inputs.tryb != 'szukaj'
         run: |
           gzip -9 wynik/dump.jsonl
           cp wynik/dump.jsonl.gz dane/
