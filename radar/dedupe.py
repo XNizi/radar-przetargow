@@ -291,9 +291,15 @@ def _current(members, deadline, today: date, site_first: dict) -> bool:
     return False
 
 
+# BIP-y wyłączone 22.12.2026 (dane za bardzo pomieszane). Stare wpisy zostają w bazie, ale nie trafiają na żadną listę.
+# Włączenie z powrotem: BIP_ON = True tutaj i ALL w __main__.py.
+BIP_ON = False
+
+
 def build(store, log=print, today: date | None = None, fuzzy_days: int = 60) -> dict:
     today = today or date.today()
-    recs = [rec for _, rec in store._index.values() if relevant(rec, today)]
+    recs = [rec for _, rec in store._index.values()
+            if relevant(rec, today) and (BIP_ON or not rec["source"].startswith("bip-"))]
     by_id = {r["id"]: r for r in recs}
     dsu = _DSU()
     for r in recs:

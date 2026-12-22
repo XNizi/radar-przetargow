@@ -136,7 +136,7 @@ jobs:
 
   govpl:
     needs: start
-    if: needs.start.outputs.go == '1'
+    if: needs.start.outputs.go == '1' && contains(github.event.inputs.only, 'bip-govpl')  # BIP-y wyłączone; ruszają tylko na wyraźne żądanie
     # ok. 3000 jednostek na jednym serwerze - osobne zadanie z dłuższym czasem
     runs-on: ubuntu-latest
     timeout-minutes: 260
@@ -165,7 +165,7 @@ jobs:
 
   strony:
     needs: start
-    if: needs.start.outputs.go == '1'
+    if: needs.start.outputs.go == '1' && contains(github.event.inputs.only, 'bip-www')  # BIP-y wyłączone; ruszają tylko na wyraźne żądanie
     runs-on: ubuntu-latest
     timeout-minutes: 260
     strategy:

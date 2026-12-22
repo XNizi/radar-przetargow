@@ -369,7 +369,9 @@ def test_server_group():
     assert g("ug.malechowo.ibip.pl") == "ibip.pl"
 
 
-def test_dedupe(tmp_path):
+def test_dedupe(tmp_path, monkeypatch):
+    from radar import dedupe as _d
+    monkeypatch.setattr(_d, "BIP_ON", True)
     from datetime import date
     from radar.store import Store
     from radar import dedupe
@@ -670,3 +672,21 @@ def test_mapa_stany(monkeypatch):
     st = {k: mapa.visit({"www": f"https://{k}.pl/"}) for k in sec}
     assert {k: v["stan"] for k, v in st.items()} == {"plat": "platforma", "ok": "potwierdzone", "stare": "stare",
                                                      "pusty": "dzial_pusty", "tresc": "nieodczytane"}, st
+
+
+def test_bipy_wylaczone(tmp_path):
+    import gzip
+    from datetime import date, timedelta
+    from radar import dedupe
+    from radar.__main__ import ALL
+    from radar.store import Store
+    dl = (date.today() + timedelta(days=9)).isoformat() + "T10:00:00"
+    st = Store(tmp_path)
+    for i, s in (("web:a.pl/1", "bip-www"), ("gov:/x", "bip-govpl"), ("pz:1", "platformazakupowa")):
+        st.upsert({"id": i, "source": s, "kind": "nowe", "title": f"Dostawa mebli {i}", "buyer": "Gmina A", "deadline": dl,
+                   "published": date.today().isoformat(), "url": "https://a.pl/1"})
+    st.flush()
+    dedupe.build(st, log=lambda *_: None)
+    v = gzip.open(tmp_path / "views" / "przetargi.jsonl.gz", "rt", encoding="utf-8").read()
+    assert "pz:1" in v and "web:" not in v and "gov:" not in v
+    assert not [x for x in ALL if x.startswith("bip-")]

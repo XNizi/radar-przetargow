@@ -17,7 +17,10 @@ from .sources import asystent, bk, bzp, ezamowienia, eb2b, finn, generic, joseph
 from .units import all_units
 from .store import Store
 
-ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "ezamawiajacy", "logintrade", "josephine", "eb2b", "sidas", "finn", "pzp", "asystent", "bip-govpl", "bip-ssdip", "bip-www"]
+ALL = ["bzp", "ted", "ezamowienia", "bk", "platformazakupowa", "ezamawiajacy", "logintrade", "josephine", "eb2b", "sidas", "finn", "pzp", "asystent"]
+BIP = ["bip-govpl", "bip-ssdip", "bip-www"]  # wyłączone 22.12.2026, osobny tor (radar/mapa.py)
+if dedupe.BIP_ON:
+    ALL += BIP
 
 
 def log(msg):
