@@ -220,6 +220,18 @@ def deeper_sections(soup, page_url: str, limit: int = 5) -> list[str]:
     return []
 
 
+def _same_unit(bip: str, section: str) -> bool:
+    """Na portalu miasta (bip.poznan.pl/bip/vii-lo) menu pokazuje też zamówienia samego urzędu. Dział należy
+    do jednostki tylko wtedy, gdy jego adres zaczyna się od jej adresu albo ma ten sam numer jednostki."""
+    b, s = urlparse(_norm(bip)), urlparse(_norm(section))
+    if b.hostname != s.hostname:
+        return True
+    root = re.sub(r"(\.html?|\.php|/)$", "", b.path.lower())
+    if b.query and set(b.query.lower().split("&")) & set(s.query.lower().split("&")):
+        return True
+    return len(root) > 4 and s.path.lower().startswith(root) and not b.query
+
+
 def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], str]:
     """Zwraca (działy z zamówieniami, linki menu, adres strony, na której je znaleziono)."""
     html, final = _get_page(bip_url)
@@ -246,6 +258,8 @@ def find_sections(bip_url: str, _depth: int = 0) -> tuple[list[str], set[str], s
                 and not SOCIAL.search(_host(bip)) and canon(bip) not in KNOWN:
             try:
                 extra = find_sections(bip, _depth=1)
+                if _host(bip).removeprefix("www.") in KNOWN_HOSTS:
+                    extra = ([s for s in extra[0] if _same_unit(bip, s)], extra[1], extra[2])
                 if not first:
                     return extra
             except RuntimeError:

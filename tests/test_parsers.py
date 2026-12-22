@@ -618,3 +618,11 @@ def test_dzial_glebiej(monkeypatch):
     assert f("https://a.pl/", "/mapa", "Mapa strony") == ["https://a.pl/pl/przetargi.html"]
     assert f("https://b.pl/", "/ogloszenia", "Ogłoszenia") == ["https://b.pl/ogloszenia"]
     assert f("https://c.pl/", "/aktualnosci", "Aktualności") == []
+
+
+def test_dzial_innej_jednostki_na_portalu():
+    from radar.sources.generic import _same_unit as f
+    assert not f("https://bip.poznan.pl/bip/vii-lo,12/", "https://bip.poznan.pl/bip/zamowienia-publiczne")
+    assert f("https://bip.malopolska.pl/ssp", "https://bip.malopolska.pl/ssp,m,1,zamowienia.html")
+    assert f("https://www.bip.krakow.pl/?bip_id=280", "https://www.bip.krakow.pl/?bip_id=280&mmi=22999")
+    assert not f("http://edukacja.bip.czestochowa.pl/?cid=2641", "http://edukacja.bip.czestochowa.pl/?bip_id=88603&cid=72187")
