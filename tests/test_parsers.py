@@ -626,3 +626,14 @@ def test_dzial_innej_jednostki_na_portalu():
     assert f("https://bip.malopolska.pl/ssp", "https://bip.malopolska.pl/ssp,m,1,zamowienia.html")
     assert f("https://www.bip.krakow.pl/?bip_id=280", "https://www.bip.krakow.pl/?bip_id=280&mmi=22999")
     assert not f("http://edukacja.bip.czestochowa.pl/?cid=2641", "http://edukacja.bip.czestochowa.pl/?bip_id=88603&cid=72187")
+
+
+def test_termin_z_tresci():
+    from radar.terminy import find_deadline as f
+    p = "2026-12-10"
+    assert f("Termin składania ofert: 22.12.2026 r. do godz. 10:00. Otwarcie ofert 22.12.2026 godz. 10:30", p) == "2026-12-22T10:00:00"
+    assert f("Oferty należy składać w sekretariacie szkoły do dnia 5 stycznia 2027 r. do godziny 12.00", p) == "2027-01-05T12:00:00"
+    assert f("Ofertę proszę złożyć mailem do 2026-12-29", p) == "2026-12-29"
+    assert f("Termin realizacji zamówienia: do 31.12.2026", p) is None
+    assert f("Składanie ofert przez platformę. Termin wykonania zamówienia: 31.03.2027", p) is None
+    assert f("Termin składania ofert: 22.11.2025", p) is None
