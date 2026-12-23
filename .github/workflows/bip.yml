@@ -63,7 +63,7 @@ jobs:
     needs: [start, czytaj]
     if: always() && needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}", path: b}
@@ -77,6 +77,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {pattern: dzis-*, path: b/bip/dzis, merge-multiple: true}
       - run: cd b && python -m bip.scal --dane ../dane --dzis ${{ needs.start.outputs.dzis }}
+      - name: Treść i załączniki nowych zamówień
+        continue-on-error: true
+        run: cd b && pip install -q pypdf && python -m bip.tresc --dzis ${{ needs.start.outputs.dzis }} --minut 60 && python -m bip.scal --listy --dane ../dane --dzis ${{ needs.start.outputs.dzis }}
       - name: Zapisz
         run: |
           for K in b dane; do
