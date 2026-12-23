@@ -3,7 +3,7 @@ name: BIP-y - uzupełnianie rejestru (ręcznie)
 on:
   workflow_dispatch:
     inputs:
-      program: {type: choice, options: [jednostki, rozpoznaj], default: jednostki, description: "Co uruchomić"}
+      program: {type: choice, options: [jednostki, rozpoznaj, cuw], default: jednostki, description: "Co uruchomić"}
       proba: {description: "Próba: ile jednostek (puste = wszystkie)", default: ""}
 permissions: {contents: read}
 concurrency: {group: bip-rejestr}
