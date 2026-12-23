@@ -1,0 +1,41 @@
+name: BIP-y - szukanie adresów na stronach WWW (ręcznie)
+# Wchodzi na strony jednostek bez adresu BIP i szuka na nich linku. Wynik: rejestr/bip_ze_stron.jsonl.gz na gałęzi bip.
+on:
+  workflow_dispatch:
+    inputs:
+      proba: {description: "Próba: ile stron razem (puste = wszystkie, które jeszcze nie były sprawdzone)", default: ""}
+      bledy: {type: boolean, description: "Tylko te, które poprzednio nie odpowiedziały", default: false}
+permissions: {contents: read}
+concurrency: {group: bip-szukaj}
+jobs:
+  szukaj:
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    strategy: {fail-fast: false, matrix: {n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - uses: actions/checkout@v4
+        with: {path: kod}
+      - run: pip install -q -r kod/requirements.txt
+      - run: python rejestr/szukaj_bip.py --czesc ${{ matrix.n }}/12 --minut 110 ${{ inputs.proba && format('--proba {0}', inputs.proba) || '' }} ${{ inputs.bledy && '--bledy' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "s${{ matrix.n }}", path: rejestr/bip_ze_stron, retention-days: 1}
+  zapis:
+    needs: szukaj
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - uses: actions/checkout@v4
+        with: {path: kod}
+      - run: pip install -q -r kod/requirements.txt
+      - uses: actions/download-artifact@v4
+        with: {pattern: "s*", path: rejestr/bip_ze_stron, merge-multiple: true}
+      - run: |
+          python rejestr/szukaj_bip.py --razem
+          git config user.name radar-bot; git config user.email radar-bot@users.noreply.github.com
+          git add rejestr/bip_ze_stron.jsonl.gz; git commit -qm "Rejestr: BIP-y znalezione na stronach WWW"
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep $((RANDOM % 15 + 3)); done
