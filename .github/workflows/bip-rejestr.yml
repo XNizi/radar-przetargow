@@ -1,0 +1,36 @@
+name: BIP-y - uzupełnianie rejestru (ręcznie)
+# rozpoznaj = na jakim systemie stoi BIP, jednostki = MOPS-y, OSiR-y itd. z BIP-ów gmin. Wynik: rejestr/<program>.jsonl.gz na gałęzi bip.
+on:
+  workflow_dispatch:
+    inputs:
+      program: {type: choice, options: [jednostki, rozpoznaj], default: jednostki, description: "Co uruchomić"}
+      proba: {description: "Próba: ile jednostek (puste = wszystkie)", default: ""}
+permissions: {contents: read}
+concurrency: {group: bip-rejestr}
+jobs:
+  licz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy: {fail-fast: false, matrix: {n: [0, 1, 2, 3, 4, 5, 6, 7]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - uses: actions/checkout@v4
+        with: {path: kod}
+      - run: pip install -q -r kod/requirements.txt && python rejestr/${{ inputs.program }}.py --czesc ${{ matrix.n }}/8 ${{ inputs.proba && format('--proba {0}', inputs.proba) || '' }}
+      - uses: actions/upload-artifact@v4
+        with: {name: "r${{ matrix.n }}", path: rejestr/cechy, retention-days: 1}
+  zapis:
+    needs: licz
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "r*", path: w, merge-multiple: true}
+      - run: |
+          cat w/*.jsonl | gzip > rejestr/${{ inputs.program }}.jsonl.gz
+          git config user.name radar-bot; git config user.email radar-bot@users.noreply.github.com
+          git add rejestr/${{ inputs.program }}.jsonl.gz; git commit -qm "Rejestr: ${{ inputs.program }}"
+          for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep $((RANDOM % 15 + 3)); done
