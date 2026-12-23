@@ -147,6 +147,9 @@ def write(store, log=print, today: date | None = None) -> dict:
          "## Wszystkie otwarte: meble i tapicerka", "", *_table(picked["meble"]),
          "## Wszystkie otwarte: wyposażenie", "", *_table(picked["wyposazenie"]),
          "*„Brak daty” – źródło nie podało terminu na liście, trzeba wejść w link.*", ""]
+    bip = store.root / "views" / "meble-bip.md"     # sekcja z BIP-ów, pisze ją osobny przebieg (bip.yml)
+    if bip.exists():
+        L.append(bip.read_text(encoding="utf-8"))
     (store.root / "MEBLE.md").write_text("\n".join(L), encoding="utf-8")
     log(f"meble: otwartych {n}, nowych { {g: len(r) for g, r in fresh.items()} }")
     return {"otwarte": n, "nowe": {g: len(r) for g, r in fresh.items()}}

@@ -1,0 +1,89 @@
+name: BIP-y (codziennie)
+# Osobno od zbierania z platform. Program i pamięć leżą w repo z danymi, na gałęzi bip.
+# Żeby wyłączyć: Actions -> BIP-y (codziennie) -> ... -> Disable workflow.
+
+on:
+  schedule:
+    # GitHub bywa spóźniony, więc trzy próby. Robi tylko pierwsza na dobę.
+    - cron: "41 1 * * *"
+    - cron: "41 4 * * *"
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Próba: ile jednostek na część (puste = wszystkie)"
+        required: false
+        default: ""
+
+concurrency:
+  group: bip-zbieranie
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      go: ${{ steps.s.outputs.go }}
+      dzis: ${{ steps.s.outputs.dzis }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - id: s
+        run: |
+          D=$(TZ=Europe/Warsaw date +%F); GO=1
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -f "stan/widziane/$D.txt.gz" ]; then GO=0; echo "dziś już zebrane"; fi
+          echo "go=$GO" >> "$GITHUB_OUTPUT"; echo "dzis=$D" >> "$GITHUB_OUTPUT"
+
+  czytaj:
+    needs: start
+    if: needs.start.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      matrix: {n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - uses: actions/checkout@v4
+        with: {path: kod}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r kod/requirements.txt
+      - run: python -m bip.codziennie --czesc ${{ matrix.n }}/16 --minut 105 --dzis ${{ needs.start.outputs.dzis }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "dzis-${{ matrix.n }}", path: bip/dzis, retention-days: 1}
+
+  zapis:
+    needs: [start, czytaj]
+    if: always() && needs.start.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}", path: b}
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, token: "${{ secrets.DATA_REPO_TOKEN }}", path: dane}
+      - uses: actions/checkout@v4
+        with: {path: b/kod}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r b/kod/requirements.txt
+      - uses: actions/download-artifact@v4
+        with: {pattern: dzis-*, path: b/bip/dzis, merge-multiple: true}
+      - run: cd b && python -m bip.scal --dane ../dane --dzis ${{ needs.start.outputs.dzis }}
+      - name: Zapisz
+        run: |
+          for K in b dane; do
+            cd "$GITHUB_WORKSPACE/$K"
+            git config user.name radar-bot; git config user.email radar-bot@users.noreply.github.com
+            if [ $K = b ]; then git add stan; else git add BIP.md BIP-NOWE.md MEBLE.md views/meble-bip.md; fi
+            git diff --cached --quiet && continue
+            git commit -qm "BIP-y ${{ needs.start.outputs.dzis }}"
+            for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep $((RANDOM % 20 + 5)); done
+          done
