@@ -1,0 +1,61 @@
+name: BIP-y daty (po codziennym)
+# Rusza po każdym zakończonym przebiegu „BIP-y (codziennie)”. Otwiera ogłoszenia, przy których lista nie podała daty (stan/bezdaty.jsonl.gz na gałęzi bip).
+# Osobno, żeby nocne zbieranie było już zapisane i nic tutaj nie mogło go zepsuć. Gdy kolejka jest pusta, od razu kończy.
+# Żeby wyłączyć: Actions -> BIP-y daty (po codziennym) -> ... -> Disable workflow.
+
+on:
+  workflow_run:
+    workflows: ["BIP-y (codziennie)"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      kolejka:
+        description: "Plik kolejki w stan/ (puste = bezdaty.jsonl.gz)"
+        required: false
+        default: ""
+      minut:
+        description: "Ile minut otwierać strony"
+        required: false
+        default: "75"
+
+concurrency:
+  group: bip-daty
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  daty:
+    runs-on: ubuntu-latest
+    timeout-minutes: 125
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}", path: b}
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, token: "${{ secrets.DATA_REPO_TOKEN }}", path: dane}
+      - uses: actions/checkout@v4
+        with: {path: b/kod}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r b/kod/requirements.txt pypdf
+      - name: Daty z ogłoszeń
+        env:
+          KOLEJKA: ${{ inputs.kolejka || 'bezdaty.jsonl.gz' }}
+          MINUT: ${{ inputs.minut || '75' }}
+        run: |
+          cd b && test -f "stan/$KOLEJKA" || { echo "nie ma kolejki"; exit 0; }
+          D=$(python -c 'import json; print(json.load(open("stan/przebieg.json"))["dzien"])')
+          python -m bip.daty --dane ../dane --dzis "$D" --minut "$MINUT" --kolejka "stan/$KOLEJKA"
+          python -m bip.tresc --dzis "$D" --minut 15 || echo "treść: nie udało się, daty zostają"
+          python -m bip.scal --listy --dane ../dane --dzis "$D"
+      - name: Zapisz
+        run: |
+          for K in b dane; do
+            cd "$GITHUB_WORKSPACE/$K"
+            git config user.name radar-bot; git config user.email radar-bot@users.noreply.github.com
+            if [ $K = b ]; then git add stan; else git add BIP.md BIP-NOWE.md MEBLE.md views/meble-bip.md; fi
+            git diff --cached --quiet && continue
+            git commit -qm "BIP-y daty"
+            for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep $((RANDOM % 20 + 5)); done
+          done
