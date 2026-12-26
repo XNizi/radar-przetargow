@@ -1,0 +1,102 @@
+name: Test tymczasowy
+# Jednorazowy test na osobnej galezi. Nic nie zapisuje w zadnym repozytorium, wyniki sa zaszyfrowane.
+on: {push: {branches: [test-bip-nowe]}}
+permissions: {contents: read}
+concurrency: {group: test-tymczasowy}
+env:
+  PLIK: bipy/wynik/jednostki-do-porownania-2026-12-26.txt
+  DZIS: "2026-12-26"
+  CERT: |
+    -----BEGIN CERTIFICATE-----
+    MIID/zCCAmegAwIBAgIUFU1uT9fVmZ0jM6FAhCkAuo4vQJ4wDQYJKoZIhvcNAQEL
+    BQAwDzENMAsGA1UEAwwEdGVzdDAeFw0yNjEyMjYwMTIwMTVaFw0yNzAxMjUwMTIw
+    MTVaMA8xDTALBgNVBAMMBHRlc3QwggGiMA0GCSqGSIb3DQEBAQUAA4IBjwAwggGK
+    AoIBgQDSLoJYwjQiJEoSYfwfkXPb9umOqH6B/RmmWEEVml23JuQFtnw8t7EE0Mv1
+    dP/1CaDH8vkEpmvDSP76BlTBr3CwrddUsGtFjnCYzk2AcB9XiII65zppsUwYhTtt
+    BvMoI0LqtGaxcaJwL1ecaqp3howF3Zl+3F4ZOZ0XnwHitt4/0YeGXeDbQty5wr+i
+    lB8NkEzuDfRe1Q4BiFnsOWaFg0oQ2zlkBqdNPUHa8hdF2+OLT+cli8U2hGOa2xWu
+    yxnIgPwKEm5wPF/TDDQvu+A9EJjZRQp7IHmowXDHXmRi6p7u3yZ3fjeupKzjqUJY
+    IspvtuFvNMRA0CQF5j9dSjyPSpHw0PLt0lhYInK6QnbPF9VP4Fd90PsJgPo78Krx
+    f70C07ZBSbBNEl9qZVSqZ8Uqs6Lm1vx+EyHUlOAadhucWX1fIaJYJplz3Ku4yjwx
+    dYGh7IPJJCFesq62jpolAHtjgmcVvsWhQBeGIjbI5tHxdRbOZ94ONydj5IWnSNYx
+    BVRdubsCAwEAAaNTMFEwHQYDVR0OBBYEFFupPrb4LWR0wZ6iumBYu1K87eN3MB8G
+    A1UdIwQYMBaAFFupPrb4LWR0wZ6iumBYu1K87eN3MA8GA1UdEwEB/wQFMAMBAf8w
+    DQYJKoZIhvcNAQELBQADggGBAAifCWBGy6dzySlQ9OyUZiOLW1mP3qO1qEh283Zg
+    xnYSdMDl6sBTOwXB4o4o7Mnwj6X3zbx0pzXUqsQr7zRUAqM8zaP05uR7PyvqWAn4
+    UPB7/vniw0zaMSEtu082bswIq8jPLrMLnDm8GOruGTybCkcMTfkNPf4YlfDEx8R4
+    KfUw353fDBph+aS+Nl8HftCW9Cap0beAARE7fdXcUTkB6x7K7iFcie5nPYMeUPFh
+    u5zLEUGPB0AGSjwmDRStIXghdi6J8Iq4twieT9rb7iJpSlhQ1BulTXa7Wm/sNlI1
+    FnjSjs3caCV/hq3MvnrNpaoQBD9gyQi77NzxUDUUJzg0nIIvqnZMV8vAAbQDik4/
+    DT/Q/RSWY3kY8PfdI3Ze6PLRKBJq5c9geClOV5zGyDiJKEiCUE5Z9Z7rJFvbqJax
+    fxFEgBtAL7s49RRAIQQ38zlWEi3im8lT11GmphPsi12YL/UDh7LaRCfa9wLGtVr8
+    antxAGqV9LcU0/tPQraZJe334g==
+    -----END CERTIFICATE-----
+jobs:
+  czesci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    strategy: {fail-fast: false, max-parallel: 14, matrix: {n: [19,0,1,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip-nowe, token: "${{ secrets.DATA_REPO_TOKEN }}", persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r bipy/wymagania.txt
+      - name: czytanie
+        run: |
+          mkdir -p wynik
+          python -m bipy.publiczne czytaj --czesc ${{ matrix.n }} --jednostki "$PLIK" --dzis "$DZIS" --zapisz wynik > wynik/${{ matrix.n }}.log 2>&1
+      - name: szyfrowanie
+        if: always()
+        run: |
+          printf '%s\n' "$CERT" > cert.pem
+          tar cz wynik 2>/dev/null | openssl cms -encrypt -aes-256-cbc -binary -outform DER -out wynik.enc cert.pem
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "w-${{ matrix.n }}", path: wynik.enc, retention-days: 1}
+  polowa1:
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    strategy: {fail-fast: false, matrix: {n: [2,3]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip-nowe, token: "${{ secrets.DATA_REPO_TOKEN }}", persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r bipy/wymagania.txt
+      - name: czytanie
+        run: |
+          mkdir -p wynik
+          python -m bipy.publiczne czytaj --czesc ${{ matrix.n }} --jednostki "$PLIK" --dzis "$DZIS" --zapisz wynik > wynik/${{ matrix.n }}.log 2>&1
+      - name: szyfrowanie
+        if: always()
+        run: |
+          printf '%s\n' "$CERT" > cert.pem
+          tar cz wynik 2>/dev/null | openssl cms -encrypt -aes-256-cbc -binary -outform DER -out wynik.enc cert.pem
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "w-${{ matrix.n }}", path: wynik.enc, retention-days: 1}
+  polowa2:
+    needs: polowa1
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    strategy: {fail-fast: false, matrix: {n: [20,21]}}
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip-nowe, token: "${{ secrets.DATA_REPO_TOKEN }}", persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r bipy/wymagania.txt
+      - name: czytanie
+        run: |
+          mkdir -p wynik
+          python -m bipy.publiczne czytaj --czesc ${{ matrix.n }} --jednostki "$PLIK" --dzis "$DZIS" --zapisz wynik > wynik/${{ matrix.n }}.log 2>&1
+      - name: szyfrowanie
+        if: always()
+        run: |
+          printf '%s\n' "$CERT" > cert.pem
+          tar cz wynik 2>/dev/null | openssl cms -encrypt -aes-256-cbc -binary -outform DER -out wynik.enc cert.pem
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "w-${{ matrix.n }}", path: wynik.enc, retention-days: 1}
