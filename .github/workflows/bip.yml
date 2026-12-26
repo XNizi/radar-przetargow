@@ -1,5 +1,6 @@
 name: BIP-y (codziennie)
-# Osobno od zbierania z platform. Program i pamięć leżą w repo z danymi, na gałęzi bip.
+# Osobno od zbierania z platform. Program (bipy/) i jego pamięć (stan-nowe/) leżą w repo z danymi, na gałęzi bip-nowe.
+# Gałąź bip to kopia starego programu: nic już w niej nie zapisuje. Powrót do starego: cofnąć commit, który zmienił ten plik.
 # Żeby wyłączyć: Actions -> BIP-y (codziennie) -> ... -> Disable workflow.
 
 on:
@@ -9,15 +10,6 @@ on:
     - cron: "41 4 * * *"
     - cron: "41 7 * * *"
   workflow_dispatch:
-    inputs:
-      limit:
-        description: "Próba: ile jednostek na część (puste = wszystkie)"
-        required: false
-        default: ""
-      czesci:
-        description: "Tylko wybrane części, np. 19 (puste = wszystkie; 19 = powolne serwery)"
-        required: false
-        default: ""
 
 concurrency:
   group: bip-zbieranie
@@ -25,6 +17,10 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # pliki przebiegu publicznego repo może pobrać każdy, dlatego wyniki części są zaszyfrowane
+  KLUCZ: ${{ secrets.DATA_REPO_TOKEN }}
 
 jobs:
   start:
@@ -35,62 +31,93 @@ jobs:
       dzis: ${{ steps.s.outputs.dzis }}
     steps:
       - uses: actions/checkout@v4
-        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}"}
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip-nowe, token: "${{ secrets.DATA_REPO_TOKEN }}"}
       - id: s
         run: |
           D=$(TZ=Europe/Warsaw date +%F); GO=1
-          if [ "${{ github.event_name }}" = "schedule" ] && [ -f "stan/widziane/$D.txt.gz" ]; then GO=0; echo "dziś już zebrane"; fi
+          if [ "${{ github.event_name }}" = "schedule" ] && [ -f "stan-nowe/widziane/$D.txt.gz" ]; then GO=0; echo "dziś już zebrane"; fi
           echo "go=$GO" >> "$GITHUB_OUTPUT"; echo "dzis=$D" >> "$GITHUB_OUTPUT"
 
   czytaj:
     needs: start
     if: needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 130
+    timeout-minutes: 180
     strategy:
       fail-fast: false
-      matrix: {n: "${{ fromJson(inputs.czesci && format('[{0}]', inputs.czesci) || '[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]') }}"}
+      matrix: {n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}
     steps:
       - uses: actions/checkout@v4
-        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}"}
-      - uses: actions/checkout@v4
-        with: {path: kod}
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip-nowe, token: "${{ secrets.DATA_REPO_TOKEN }}"}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -q -r kod/requirements.txt
-      - run: python -m bip.codziennie --czesc ${{ matrix.n }}/20 --minut 105 --dzis ${{ needs.start.outputs.dzis }} ${{ inputs.limit && format('--limit {0}', inputs.limit) || '' }}
+      - run: pip install -q -r bipy/wymagania.txt
+      - run: python -m bipy.przebieg czytaj --czesc ${{ matrix.n }} --dzis ${{ needs.start.outputs.dzis }}
+      - name: Zaszyfruj wynik
+        if: always()
+        run: |
+          [ -f stan-nowe/czesci/${{ matrix.n }}.jsonl ] || exit 0
+          mkdir -p w && gzip -c stan-nowe/czesci/${{ matrix.n }}.jsonl | openssl enc -aes-256-cbc -pbkdf2 -pass env:KLUCZ -out w/${{ matrix.n }}.enc
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: "dzis-${{ matrix.n }}", path: bip/dzis, retention-days: 1}
+        with: {name: "dzis-${{ matrix.n }}", path: w, retention-days: 1}
 
-  zapis:
+  # drugie połowy dwóch największych serwerów: po pierwszych, żeby serwer nie dostawał zapytań z dwóch miejsc naraz
+  czytaj2:
     needs: [start, czytaj]
     if: always() && needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: {n: [20, 21]}
     steps:
       - uses: actions/checkout@v4
-        with: {repository: XNizi/radar-przetargow-dane, ref: bip, token: "${{ secrets.DATA_REPO_TOKEN }}", path: b}
-      - uses: actions/checkout@v4
-        with: {repository: XNizi/radar-przetargow-dane, token: "${{ secrets.DATA_REPO_TOKEN }}", path: dane}
-      - uses: actions/checkout@v4
-        with: {path: b/kod}
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip-nowe, token: "${{ secrets.DATA_REPO_TOKEN }}"}
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: pip install -q -r b/kod/requirements.txt
+      - run: pip install -q -r bipy/wymagania.txt
+      - run: python -m bipy.przebieg czytaj --czesc ${{ matrix.n }} --dzis ${{ needs.start.outputs.dzis }}
+      - name: Zaszyfruj wynik
+        if: always()
+        run: |
+          [ -f stan-nowe/czesci/${{ matrix.n }}.jsonl ] || exit 0
+          mkdir -p w && gzip -c stan-nowe/czesci/${{ matrix.n }}.jsonl | openssl enc -aes-256-cbc -pbkdf2 -pass env:KLUCZ -out w/${{ matrix.n }}.enc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: "dzis-${{ matrix.n }}", path: w, retention-days: 1}
+
+  zapis:
+    needs: [start, czytaj, czytaj2]
+    if: always() && needs.start.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, ref: bip-nowe, token: "${{ secrets.DATA_REPO_TOKEN }}", path: b}
+      - uses: actions/checkout@v4
+        with: {repository: XNizi/radar-przetargow-dane, token: "${{ secrets.DATA_REPO_TOKEN }}", path: dane}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q -r b/bipy/wymagania.txt
       - uses: actions/download-artifact@v4
-        with: {pattern: dzis-*, path: b/bip/dzis, merge-multiple: true}
-      - run: cd b && python -m bip.scal --dane ../dane --dzis ${{ needs.start.outputs.dzis }}
-      - name: Treść i załączniki nowych zamówień
-        continue-on-error: true
-        run: cd b && pip install -q pypdf && python -m bip.tresc --dzis ${{ needs.start.outputs.dzis }} --minut 60 && python -m bip.scal --listy --dane ../dane --dzis ${{ needs.start.outputs.dzis }}
+        with: {pattern: dzis-*, path: w, merge-multiple: true}
+      - name: Odszyfruj części
+        run: |
+          mkdir -p b/stan-nowe/czesci
+          for f in w/*.enc; do openssl enc -d -aes-256-cbc -pbkdf2 -pass env:KLUCZ -in "$f" | gunzip > "b/stan-nowe/czesci/$(basename "$f" .enc).jsonl"; done
+      - name: Filtr, daty, podział, treść, listy
+        run: cd b && python -m bipy.przebieg zloz --dane ../dane --dzis ${{ needs.start.outputs.dzis }}
       - name: Zapisz
         run: |
-          for K in b dane; do
+          # najpierw listy, potem pamięć: gdyby coś się urwało, ogłoszenia pokażą się jeszcze raz, a nie zginą
+          for K in dane b; do
             cd "$GITHUB_WORKSPACE/$K"
             git config user.name radar-bot; git config user.email radar-bot@users.noreply.github.com
-            if [ $K = b ]; then git add stan; else git add BIP.md BIP-NOWE.md MEBLE.md views/meble-bip.md; fi
+            if [ $K = b ]; then git add stan-nowe; else git add BIP.md BIP-NOWE.md MEBLE.md views/meble-bip.md; fi
             git diff --cached --quiet && continue
             git commit -qm "BIP-y ${{ needs.start.outputs.dzis }}"
-            for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && break; sleep $((RANDOM % 20 + 5)); done
+            OK=0
+            for i in 1 2 3 4 5; do git pull -q --rebase && git push -q && OK=1 && break; sleep $((RANDOM % 20 + 5)); done
+            [ $OK = 1 ]
           done

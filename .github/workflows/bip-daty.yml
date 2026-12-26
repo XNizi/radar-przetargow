@@ -27,6 +27,8 @@ permissions:
 
 jobs:
   daty:
+    # stary program: tylko dla przebiegu z 26.12, który ruszył jeszcze przed przełączeniem. Nowy program robi to sam w bip.yml
+    if: github.event.workflow_run.head_sha == '72830e71da38b0ee8151ddb985dc4ba3d7ea91de'
     runs-on: ubuntu-latest
     timeout-minutes: 125
     steps:
