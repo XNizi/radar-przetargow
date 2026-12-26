@@ -1,0 +1,105 @@
+name: BIP-y (codziennie)
+on:
+  schedule:
+    # GitHub bywa spóźniony, więc trzy próby. Robi tylko pierwsza na dobę.
+    - cron: "41 1 * * *"
+    - cron: "41 4 * * *"
+    - cron: "41 7 * * *"
+  workflow_dispatch:
+concurrency: {group: bip-zbieranie, cancel-in-progress: false}
+permissions: {contents: read}
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs: {go: "${{ steps.s.outputs.go }}", dzis: "${{ steps.s.outputs.dzis }}"}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - id: s
+        env: {AUTO: "${{ github.event_name == 'schedule' }}"}
+        run: |
+          DZIS=$(TZ=Europe/Warsaw date +%F); export DZIS; GO=1
+          if [ "$AUTO" = true ] && silnik/uruchom.sh dzis-zrobione; then GO=0; echo "dziś już zebrane"; fi
+          echo "go=$GO" >> "$GITHUB_OUTPUT"; echo "dzis=$DZIS" >> "$GITHUB_OUTPUT"
+
+  czytaj:
+    needs: start
+    if: needs.start.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: {n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - run: silnik/uruchom.sh bip ${{ matrix.n }}
+        env: {DZIS: "${{ needs.start.outputs.dzis }}"}
+      - if: always()
+        uses: ./.github/actions/oddaj
+        with: {nazwa: "bip-${{ matrix.n }}", klucz: "${{ secrets.DATA_REPO_TOKEN }}"}
+
+  # po pierwszych, żeby żaden serwer nie dostawał zapytań z dwóch miejsc naraz
+  czytaj2:
+    needs: [start, czytaj]
+    if: always() && needs.start.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix: {n: [20, 21]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - run: silnik/uruchom.sh bip ${{ matrix.n }}
+        env: {DZIS: "${{ needs.start.outputs.dzis }}"}
+      - if: always()
+        uses: ./.github/actions/oddaj
+        with: {nazwa: "bip-${{ matrix.n }}", klucz: "${{ secrets.DATA_REPO_TOKEN }}"}
+
+  # tylko gdy jest sekret OVPN_CONFIG; kłopot z VPN nie zatrzymuje reszty nocy
+  polska:
+    needs: start
+    if: needs.start.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    continue-on-error: true
+    env: {JEST_VPN: "${{ secrets.OVPN_CONFIG != '' }}"}
+    steps:
+      - if: env.JEST_VPN == 'true'
+        uses: actions/checkout@v4
+      - if: env.JEST_VPN == 'true'
+        uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - id: vpn
+        if: env.JEST_VPN == 'true'
+        continue-on-error: true
+        env: {OVPN_CONFIG: "${{ secrets.OVPN_CONFIG }}"}
+        run: silnik/uruchom.sh vpn
+      - if: steps.vpn.outcome == 'success'
+        run: silnik/uruchom.sh polska
+        env: {DZIS: "${{ needs.start.outputs.dzis }}"}
+      - if: always() && env.JEST_VPN == 'true'
+        run: silnik/vpn.sh wylacz
+      - if: always() && env.JEST_VPN == 'true'
+        uses: ./.github/actions/oddaj
+        with: {nazwa: polska, klucz: "${{ secrets.DATA_REPO_TOKEN }}"}
+
+  zapis:
+    needs: [start, czytaj, czytaj2, polska]
+    if: always() && needs.start.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: p-*, path: paczki, merge-multiple: true}
+      - run: silnik/uruchom.sh bip-koniec
+        env: {KLUCZ: "${{ secrets.DATA_REPO_TOKEN }}", DZIS: "${{ needs.start.outputs.dzis }}"}

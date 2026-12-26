@@ -1,0 +1,18 @@
+name: Przygotuj
+description: Pobiera program i dane z prywatnych repo
+inputs:
+  silnik: {description: token do programu, required: true}
+  dane: {description: token do danych, required: true}
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with: {repository: "${{ github.repository_owner }}/radar-przetargow-silnik", ref: main, token: "${{ inputs.silnik }}", path: silnik, persist-credentials: false}
+    - uses: actions/checkout@v4
+      with: {repository: "${{ github.repository_owner }}/radar-przetargow-dane", ref: main, token: "${{ inputs.dane }}", path: dane}
+    - uses: actions/checkout@v4
+      with: {repository: "${{ github.repository_owner }}/radar-przetargow-dane", ref: bip-nowe, token: "${{ inputs.dane }}", path: stan}
+    - uses: actions/setup-python@v5
+      with: {python-version: "3.12"}
+    - shell: bash
+      run: pip install -q -r silnik/requirements.txt >/dev/null 2>&1

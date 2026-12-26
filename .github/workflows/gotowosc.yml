@@ -1,0 +1,28 @@
+name: Gotowość
+# Czy da się pobrać program i dane, i czy VPN się łączy. Niczego nie zbiera i nie zapisuje, wypisuje tylko tak albo nie.
+on:
+  push: {branches: [main]}
+  workflow_dispatch:
+permissions: {contents: read}
+jobs:
+  program:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - run: silnik/uruchom.sh gotowosc
+  vpn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env: {JEST_VPN: "${{ secrets.OVPN_CONFIG != '' }}"}
+    steps:
+      - if: env.JEST_VPN == 'true'
+        uses: actions/checkout@v4
+      - if: env.JEST_VPN == 'true'
+        uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - if: env.JEST_VPN == 'true'
+        env: {OVPN_CONFIG: "${{ secrets.OVPN_CONFIG }}"}
+        run: silnik/uruchom.sh vpn

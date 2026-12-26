@@ -1,0 +1,19 @@
+name: Dodatki (codziennie)
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+concurrency: {group: dane-dodatki, cancel-in-progress: false}
+permissions: {contents: read}
+jobs:
+  zadanie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: {co: [zamawiajacy, umowy]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - run: silnik/uruchom.sh ${{ matrix.co }}
