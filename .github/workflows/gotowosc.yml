@@ -3,6 +3,8 @@ name: Gotowość
 on:
   push: {branches: [main]}
   workflow_dispatch:
+    inputs:
+      proba: {description: Mała próba czytania przez VPN, type: boolean, default: false}
 permissions: {contents: read}
 jobs:
   program:
@@ -15,7 +17,7 @@ jobs:
       - run: silnik/uruchom.sh gotowosc
   vpn:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     env: {JEST_VPN: "${{ secrets.OVPN_CONFIG != '' }}"}
     steps:
       - if: env.JEST_VPN == 'true'
@@ -26,3 +28,5 @@ jobs:
       - if: env.JEST_VPN == 'true'
         env: {OVPN_CONFIG: "${{ secrets.OVPN_CONFIG }}"}
         run: silnik/uruchom.sh vpn
+      - if: env.JEST_VPN == 'true' && inputs.proba
+        run: silnik/uruchom.sh proba

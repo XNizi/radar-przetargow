@@ -25,14 +25,33 @@ jobs:
           if [ "$AUTO" = true ] && silnik/uruchom.sh dzis-zrobione; then GO=0; echo "dziś już zebrane"; fi
           echo "go=$GO" >> "$GITHUB_OUTPUT"; echo "dzis=$DZIS" >> "$GITHUB_OUTPUT"
 
+  # najwolniejsza część idzie obok wszystkich i nie wstrzymuje reszty
+  dlugie:
+    needs: start
+    if: needs.start.outputs.go == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 260
+    strategy:
+      fail-fast: false
+      matrix: {n: [21]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - run: silnik/uruchom.sh bip ${{ matrix.n }}
+        env: {DZIS: "${{ needs.start.outputs.dzis }}"}
+      - if: always()
+        uses: ./.github/actions/oddaj
+        with: {nazwa: "bip-${{ matrix.n }}", klucz: "${{ secrets.DATA_REPO_TOKEN }}"}
+
   czytaj:
     needs: start
     if: needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 200
     strategy:
       fail-fast: false
-      matrix: {n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]}
+      matrix: {n: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/przygotuj
@@ -48,10 +67,10 @@ jobs:
     needs: [start, czytaj]
     if: always() && needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 200
     strategy:
       fail-fast: false
-      matrix: {n: [20, 21]}
+      matrix: {n: [19, 20]}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/przygotuj
@@ -67,7 +86,7 @@ jobs:
     needs: start
     if: needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 160
     continue-on-error: true
     env: {JEST_VPN: "${{ secrets.OVPN_CONFIG != '' }}"}
     steps:
@@ -91,7 +110,7 @@ jobs:
         with: {nazwa: polska, klucz: "${{ secrets.DATA_REPO_TOKEN }}"}
 
   zapis:
-    needs: [start, czytaj, czytaj2, polska]
+    needs: [start, dlugie, czytaj, czytaj2, polska]
     if: always() && needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 200
