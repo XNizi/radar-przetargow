@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       proba: {description: Mała próba czytania przez VPN, type: boolean, default: false}
+      zestaw: {description: Które strony (puste = wszystkie), type: string, default: ''}
 permissions: {contents: read}
 jobs:
   program:
@@ -29,4 +30,5 @@ jobs:
         env: {OVPN_CONFIG: "${{ secrets.OVPN_CONFIG }}"}
         run: silnik/uruchom.sh vpn
       - if: env.JEST_VPN == 'true' && inputs.proba
+        env: {DOMENY: "${{ inputs.zestaw }}"}
         run: silnik/uruchom.sh proba

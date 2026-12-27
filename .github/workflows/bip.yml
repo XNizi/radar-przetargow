@@ -6,6 +6,8 @@ on:
     - cron: "41 4 * * *"
     - cron: "41 7 * * *"
   workflow_dispatch:
+    inputs:
+      zestaw: {description: Dopisanie w ciągu dnia (puste = całość), type: string, default: ''}
 concurrency: {group: bip-zbieranie, cancel-in-progress: false}
 permissions: {contents: read}
 
@@ -28,7 +30,7 @@ jobs:
   # najwolniejsza część idzie obok wszystkich i nie wstrzymuje reszty
   dlugie:
     needs: start
-    if: needs.start.outputs.go == '1'
+    if: needs.start.outputs.go == '1' && !inputs.zestaw
     runs-on: ubuntu-latest
     timeout-minutes: 260
     strategy:
@@ -46,7 +48,7 @@ jobs:
 
   czytaj:
     needs: start
-    if: needs.start.outputs.go == '1'
+    if: needs.start.outputs.go == '1' && !inputs.zestaw
     runs-on: ubuntu-latest
     timeout-minutes: 200
     strategy:
@@ -65,7 +67,7 @@ jobs:
   # po pierwszych, żeby żaden serwer nie dostawał zapytań z dwóch miejsc naraz
   czytaj2:
     needs: [start, czytaj]
-    if: always() && needs.start.outputs.go == '1'
+    if: always() && needs.start.outputs.go == '1' && !inputs.zestaw
     runs-on: ubuntu-latest
     timeout-minutes: 200
     strategy:
@@ -102,7 +104,7 @@ jobs:
         run: silnik/uruchom.sh vpn
       - if: steps.vpn.outcome == 'success'
         run: silnik/uruchom.sh polska
-        env: {DZIS: "${{ needs.start.outputs.dzis }}"}
+        env: {DZIS: "${{ needs.start.outputs.dzis }}", DOMENY: "${{ inputs.zestaw }}"}
       - if: always() && env.JEST_VPN == 'true'
         run: silnik/vpn.sh wylacz
       - if: always() && env.JEST_VPN == 'true'
@@ -121,4 +123,4 @@ jobs:
       - uses: actions/download-artifact@v4
         with: {pattern: p-*, path: paczki, merge-multiple: true}
       - run: silnik/uruchom.sh bip-koniec
-        env: {KLUCZ: "${{ secrets.DATA_REPO_TOKEN }}", DZIS: "${{ needs.start.outputs.dzis }}"}
+        env: {KLUCZ: "${{ secrets.DATA_REPO_TOKEN }}", DZIS: "${{ needs.start.outputs.dzis }}", DOMENY: "${{ inputs.zestaw }}"}
