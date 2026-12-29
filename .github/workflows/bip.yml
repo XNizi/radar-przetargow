@@ -1,13 +1,16 @@
 name: BIP-y (codziennie)
+run-name: "BIP-y${{ inputs.budzik == '1' && ' (budzik)' || '' }}"
 on:
   schedule:
-    # GitHub bywa spóźniony, więc trzy próby. Robi tylko pierwsza na dobę.
+    # Zapas: codziennie o 02:41 uruchamia to zewnętrzny budzik (budzik=1). GitHub bywa spóźniony, więc trzy próby.
+    # Budzik i harmonogram robią tylko pierwszy bieg na dobę, ręczne uruchomienie działa zawsze.
     - cron: "41 1 * * *"
     - cron: "41 4 * * *"
     - cron: "41 7 * * *"
   workflow_dispatch:
     inputs:
       zestaw: {description: Dopisanie w ciągu dnia (puste = całość), type: string, default: ''}
+      budzik: {description: "1 = wywołanie z zewnętrznego budzika (pomija, gdy dziś już zebrano)", type: string, default: '0'}
 concurrency: {group: bip-zbieranie, cancel-in-progress: false}
 permissions: {contents: read}
 
@@ -21,7 +24,7 @@ jobs:
       - uses: ./.github/actions/przygotuj
         with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
       - id: s
-        env: {AUTO: "${{ github.event_name == 'schedule' }}"}
+        env: {AUTO: "${{ github.event_name == 'schedule' || inputs.budzik == '1' }}"}
         run: |
           DZIS=$(TZ=Europe/Warsaw date +%F); export DZIS; GO=1
           if [ "$AUTO" = true ] && silnik/uruchom.sh dzis-zrobione; then GO=0; echo "dziś już zebrane"; fi
