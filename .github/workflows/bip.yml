@@ -67,6 +67,26 @@ jobs:
         uses: ./.github/actions/oddaj
         with: {nazwa: "bip-${{ matrix.n }}", klucz: "${{ secrets.DATA_REPO_TOKEN }}"}
 
+  # drugi etap biuletyn.net: tylko jednostki, których pierwszy etap nie skończył. Po odmowie nic nie czyta.
+  dlugie2:
+    needs: [start, dlugie]
+    if: always() && needs.start.outputs.go == '1' && !inputs.zestaw
+    runs-on: ubuntu-latest
+    timeout-minutes: 260
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/przygotuj
+        with: {silnik: "${{ secrets.SILNIK_TOKEN || secrets.DATA_REPO_TOKEN }}", dane: "${{ secrets.DATA_REPO_TOKEN }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: p-bip-21, path: paczki, merge-multiple: true}
+      - id: dalej
+        run: silnik/uruchom.sh bip-dalej 21
+        env: {DZIS: "${{ needs.start.outputs.dzis }}", KLUCZ: "${{ secrets.DATA_REPO_TOKEN }}"}
+      # tylko udany drugi etap nadpisuje paczkę; inaczej zostaje wynik pierwszego etapu
+      - if: steps.dalej.outcome == 'success'
+        uses: ./.github/actions/oddaj
+        with: {nazwa: "bip-21", klucz: "${{ secrets.DATA_REPO_TOKEN }}"}
+
   # po pierwszych, żeby żaden serwer nie dostawał zapytań z dwóch miejsc naraz
   czytaj2:
     needs: [start, czytaj]
@@ -115,7 +135,7 @@ jobs:
         with: {nazwa: polska, klucz: "${{ secrets.DATA_REPO_TOKEN }}"}
 
   zapis:
-    needs: [start, dlugie, czytaj, czytaj2, polska]
+    needs: [start, dlugie, dlugie2, czytaj, czytaj2, polska]
     if: always() && needs.start.outputs.go == '1'
     runs-on: ubuntu-latest
     timeout-minutes: 200
